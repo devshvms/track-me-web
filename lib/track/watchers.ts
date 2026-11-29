@@ -249,7 +249,7 @@ export async function dispatchTrustedWatcherTripEndedNotifications(
 
   const summaryBody = formatTripEndedWatcherSummary(params.elapsedMinutes, params.distanceKm);
   try {
-    await params.messaging.sendEachForMulticast({
+    const sent = await params.messaging.sendEachForMulticast({
       tokens: fcmTokens,
       notification: {
         title: `🏁 ${params.riderName} ended their shared trip`,
@@ -273,7 +273,7 @@ export async function dispatchTrustedWatcherTripEndedNotifications(
         },
       },
     });
-    return fcmTokens.length;
+    return sent.successCount;
   } catch (err) {
     console.error('Trusted watcher trip-ended FCM multicast error:', err);
     return 0;
