@@ -207,7 +207,7 @@ export default async function handler(
       : 'Anonymous';
 
     const cleanWatcherUids = normalizeWatcherUids(watcherUids, decoded.uid);
-    const shouldNotifyWatchersOnEnd = notifyWatchersOnEnd !== false;
+    const shouldNotifyWatchersOnEnd = notifyWatchersOnEnd === true;
 
     const redis = await getRedisClient();
 

@@ -74,9 +74,9 @@ export default async function handler(
     }
 
     const resolvedStopKind = normalizeStopKind(stopKind, stopReason);
-    const resolvedNotifyOnEnd = typeof notifyWatchersOnEnd === 'boolean'
-      ? notifyWatchersOnEnd
-      : sessionData.notifyWatchersOnEnd !== false;
+    const resolvedNotifyOnEnd = sessionData.notifyWatchersOnEnd === true &&
+      notifyWatchersOnEnd !== false && stopKind === 'rider_confirmed' &&
+      sessionData.status !== 'stopped';
     sessionData.status = 'stopped';
     sessionData.stopKind = resolvedStopKind;
     sessionData.notifyWatchersOnEnd = resolvedNotifyOnEnd;
