@@ -96,7 +96,7 @@ function validateTelemetryPayload(payload: { event: string; properties?: Record<
   assert.strictEqual(props.username, undefined, 'Raw username must not be present');
 }
 
-function runTests() {
+async function runTests() {
   let passed = 0;
 
   // Integration Test 1: vercel.json routing rules for /get, /r, /r/, /r/:path*, /g/:path*, /live/:path*
@@ -304,7 +304,155 @@ function runTests() {
     passed++;
   }
 
+  // Test 8 (TASK-387): Desktop copy button reports success only after clipboard write succeeds
+  // and reveals manual copy input when clipboard access is denied/unavailable
+  async function verifyDesktopCopyBehavior(clipboardMode: 'resolve' | 'reject' | 'missing') {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf-8');
+    const scriptMatches = [...indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    const scriptCode = scriptMatches[scriptMatches.length - 1]?.[1];
+    assert.ok(scriptCode, 'public/index.html must contain landing inline script');
+
+    let domReadyCb: (() => void) | null = null;
+    const listeners = new Map<string, Map<string, (...args: any[]) => any>>();
+    const telemetryEvents: Array<{ event: string; properties?: any }> = [];
+
+    const makeEl = (id: string) => ({
+      id,
+      textContent: id === 'copyDesktopLinkBtn' ? 'Copy install link' : '',
+      hidden: id === 'desktopQrManualWrap',
+      value: '',
+      focused: false,
+      selected: false,
+      selectionRange: null as [number, number] | null,
+      dataset: id === 'copyDesktopLinkBtn'
+        ? { getUrl: 'https://trackme.shvms.in/get?utm_source=landing&utm_medium=desktop_qr&utm_campaign=homepage' }
+        : {},
+      classList: { add() {}, toggle() {} },
+      setAttribute() {},
+      removeAttribute() {},
+      getAttribute() { return null; },
+      closest() { return null; },
+      focus() { this.focused = true; },
+      select() { this.selected = true; },
+      setSelectionRange(start: number, end: number) { this.selectionRange = [start, end]; },
+      addEventListener(type: string, cb: (...args: any[]) => any) {
+        if (!listeners.has(id)) listeners.set(id, new Map());
+        listeners.get(id)!.set(type, cb);
+      }
+    });
+
+    const copyBtn = makeEl('copyDesktopLinkBtn');
+    const manualWrap = makeEl('desktopQrManualWrap');
+    const manualInput = makeEl('desktopQrManualInput');
+    const byId: Record<string, any> = {
+      copyDesktopLinkBtn: copyBtn,
+      desktopQrManualWrap: manualWrap,
+      desktopQrManualInput: manualInput,
+    };
+
+    const storage = new Map<string, string>();
+    const sandbox: any = {
+      URLSearchParams,
+      encodeURIComponent,
+      JSON,
+      Set,
+      Object,
+      Array,
+      Math,
+      Date,
+      window: {
+        location: { href: 'https://trackme.shvms.in/', search: '', pathname: '/' },
+        localStorage: {
+          getItem: (k: string) => storage.get(k) ?? null,
+          setItem: (k: string, v: string) => storage.set(k, v),
+        },
+        crypto: { randomUUID: () => 'test-uuid-387' },
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        matchMedia: () => ({ matches: true }),
+      },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)',
+        platform: 'MacIntel',
+        maxTouchPoints: 0,
+        clipboard: clipboardMode === 'missing'
+          ? undefined
+          : {
+              writeText: () => clipboardMode === 'resolve'
+                ? Promise.resolve()
+                : Promise.reject(new Error('NotAllowedError'))
+            }
+      },
+      document: {
+        body: { classList: { add() {} } },
+        addEventListener: (type: string, cb: () => void) => {
+          if (type === 'DOMContentLoaded') domReadyCb = cb;
+        },
+        getElementById: (id: string) => byId[id] ?? null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      },
+      IntersectionObserver: class { observe() {} },
+      fetch: (_url: string, opts: any) => {
+        if (opts?.body) {
+          const parsed = JSON.parse(opts.body);
+          telemetryEvents.push(parsed);
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      },
+    };
+
+    vm.runInNewContext(scriptCode, sandbox);
+    assert.ok(domReadyCb, 'DOMContentLoaded listener must be registered');
+    (domReadyCb as () => void)();
+
+    const clickHandler = listeners.get('copyDesktopLinkBtn')?.get('click');
+    assert.ok(clickHandler, 'copyDesktopLinkBtn click handler must be registered');
+    await clickHandler();
+
+    return {
+      copyBtn,
+      manualWrap,
+      manualInput,
+      manualCopyHandler: listeners.get('desktopQrManualInput')?.get('copy'),
+      getDownloadClicks: () => telemetryEvents.filter((e) => e.event === 'download_cta_clicked')
+    };
+  }
+
+  {
+    const okRun = await verifyDesktopCopyBehavior('resolve');
+    assert.strictEqual(okRun.copyBtn.textContent, 'Link copied');
+    assert.strictEqual(okRun.manualWrap.hidden, true);
+    assert.strictEqual(okRun.getDownloadClicks().length, 1);
+    assert.strictEqual(okRun.getDownloadClicks()[0].properties.cta_location, 'desktop_qr_copy');
+
+    for (const mode of ['reject', 'missing'] as const) {
+      const failRun = await verifyDesktopCopyBehavior(mode);
+      assert.notStrictEqual(
+        failRun.copyBtn.textContent,
+        'Link copied',
+        `TASK-387 (${mode}): must NOT claim Link copied when clipboard write fails`
+      );
+      assert.strictEqual(failRun.manualWrap.hidden, false, `TASK-387 (${mode}): must reveal manual copy container`);
+      assert.strictEqual(failRun.manualInput.focused, true);
+      assert.strictEqual(failRun.manualInput.selected, true);
+      assert.strictEqual(
+        failRun.manualInput.value,
+        'https://trackme.shvms.in/get?utm_source=landing&utm_medium=desktop_qr&utm_campaign=homepage'
+      );
+      assert.strictEqual(failRun.getDownloadClicks().length, 0, `TASK-387 (${mode}): must not emit copy success before manual copy`);
+      assert.ok(failRun.manualCopyHandler, `TASK-387 (${mode}): manual copy input must listen for copy event`);
+      failRun.manualCopyHandler!();
+      assert.strictEqual(failRun.getDownloadClicks().length, 1);
+      assert.strictEqual(failRun.getDownloadClicks()[0].properties.cta_location, 'desktop_qr_manual_copy');
+    }
+    passed++;
+  }
+
   console.log(`install attribution: ${passed} passed, 0 failed`);
 }
 
-runTests();
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

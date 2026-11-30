@@ -65,6 +65,10 @@
                         <strong>Scan to install on your phone</strong>
                         <span>Opens Google Play on Android or the App Store on iPhone automatically.</span>
                         <button id="copyDesktopLinkBtn" class="desktop-qr-copy-btn" type="button" data-get-url="https://trackme.shvms.in/get?utm_source=landing&amp;utm_medium=desktop_qr&amp;utm_campaign=homepage">Copy install link</button>
+                        <div id="desktopQrManualWrap" class="desktop-qr-manual" hidden>
+                            <label for="desktopQrManualInput" class="desktop-qr-manual-hint">Clipboard unavailable &mdash; copy manually:</label>
+                            <input id="desktopQrManualInput" class="desktop-qr-manual-input" type="text" readonly value="https://trackme.shvms.in/get?utm_source=landing&amp;utm_medium=desktop_qr&amp;utm_campaign=homepage" aria-label="Install link for manual copying">
+                        </div>
                     </div>
                 </div>
                 <ul class="hero-proof" aria-label="What TrackMe costs and collects">
@@ -586,22 +590,73 @@
                     target: button.getAttribute('href')
                 });
             }));
+            async function copyTextToClipboard(text) {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        return true;
+                    } catch (e) {
+                        // Fall through to execCommand fallback
+                    }
+                }
+                if (typeof document.execCommand === 'function' && document.body && typeof document.createElement === 'function') {
+                    const helper = document.createElement('textarea');
+                    helper.value = text;
+                    helper.setAttribute('readonly', '');
+                    helper.style.position = 'fixed';
+                    helper.style.opacity = '0';
+                    document.body.appendChild(helper);
+                    helper.focus();
+                    helper.select();
+                    let ok = false;
+                    try { ok = Boolean(document.execCommand('copy')); } catch (e) { ok = false; }
+                    document.body.removeChild(helper);
+                    if (ok) return true;
+                }
+                return false;
+            }
             const copyDesktopLinkBtn = document.getElementById('copyDesktopLinkBtn');
+            const desktopQrManualWrap = document.getElementById('desktopQrManualWrap');
+            const desktopQrManualInput = document.getElementById('desktopQrManualInput');
             if (copyDesktopLinkBtn) {
+                let copyResetTimer = null;
                 copyDesktopLinkBtn.addEventListener('click', async () => {
                     const url = copyDesktopLinkBtn.dataset.getUrl || 'https://trackme.shvms.in/get?utm_source=landing&utm_medium=desktop_qr&utm_campaign=homepage';
-                    if (navigator.clipboard && navigator.clipboard.writeText) {
-                        try { await navigator.clipboard.writeText(url); } catch (e) { /* clipboard blocked */ }
+                    const copied = await copyTextToClipboard(url);
+                    if (copyResetTimer) window.clearTimeout(copyResetTimer);
+                    if (copied) {
+                        if (desktopQrManualWrap) desktopQrManualWrap.hidden = true;
+                        copyDesktopLinkBtn.textContent = 'Link copied';
+                        copyResetTimer = window.setTimeout(() => { copyDesktopLinkBtn.textContent = 'Copy install link'; }, 2400);
+                        trackEvent('download_cta_clicked', {
+                            platform: 'qr_link',
+                            cta_location: 'desktop_qr_copy',
+                            os: visitorOS,
+                            target: url
+                        });
+                    } else {
+                        copyDesktopLinkBtn.textContent = 'Select link below';
+                        if (desktopQrManualWrap) desktopQrManualWrap.hidden = false;
+                        if (desktopQrManualInput) {
+                            desktopQrManualInput.value = url;
+                            desktopQrManualInput.focus();
+                            desktopQrManualInput.select();
+                            if (typeof desktopQrManualInput.setSelectionRange === 'function') {
+                                desktopQrManualInput.setSelectionRange(0, url.length);
+                            }
+                        }
                     }
-                    copyDesktopLinkBtn.textContent = 'Link copied';
-                    window.setTimeout(() => { copyDesktopLinkBtn.textContent = 'Copy install link'; }, 2400);
-                    trackEvent('download_cta_clicked', {
-                        platform: 'qr_link',
-                        cta_location: 'desktop_qr_copy',
-                        os: visitorOS,
-                        target: url
-                    });
                 });
+                if (desktopQrManualInput) {
+                    desktopQrManualInput.addEventListener('copy', () => {
+                        trackEvent('download_cta_clicked', {
+                            platform: 'qr_link',
+                            cta_location: 'desktop_qr_manual_copy',
+                            os: visitorOS,
+                            target: desktopQrManualInput.value
+                        });
+                    });
+                }
             }
             const waitlistForm = document.getElementById('waitlist-form');
             if (waitlistForm) {
