@@ -262,6 +262,45 @@ function runTests() {
       trackerHtml.includes('TrackCore.buildViewerGetAppCopy'),
       'TASK-374: tracker.html must personalize #getAppCopy via TrackCore.buildViewerGetAppCopy'
     );
+    assert.ok(
+      indexHtml.includes('id="desktopQrCard"') &&
+        indexHtml.includes('https://trackme.shvms.in/get?utm_source=landing&amp;utm_medium=desktop_qr&amp;utm_campaign=homepage'),
+      'TASK-387: index.html must render #desktopQrCard pointing to /get desktop_qr attribution URL'
+    );
+    assert.ok(
+      indexHtml.includes('keepalive: true') &&
+        indexHtml.includes('cta_location: ctaLocation') &&
+        indexHtml.includes("cta_location: 'desktop_qr_copy'"),
+      'TASK-387: index.html must emit keepalive download_cta_clicked telemetry with cta_location'
+    );
+    assert.ok(
+      styleCss.includes('.desktop-qr-card') && styleCss.includes('.desktop-qr-copy-btn'),
+      'TASK-387: style.css must define desktop QR card and button styles'
+    );
+    passed++;
+  }
+
+  // Test 7 (TASK-387): Desktop QR /get URL resolves cleanly for Android and iOS
+  {
+    const androidQrRes = runGetHtmlInVm({
+      search: '?utm_source=landing&utm_medium=desktop_qr&utm_campaign=homepage',
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36'
+    });
+    assert.ok(
+      androidQrRes.replacedUrl &&
+        androidQrRes.replacedUrl.includes('referrer=utm_source%3Dlanding%26utm_medium%3Ddesktop_qr%26utm_campaign%3Dhomepage'),
+      'TASK-387: desktop QR /get link must forward Play Store desktop_qr attribution'
+    );
+
+    const iosQrRes = runGetHtmlInVm({
+      search: '?utm_source=landing&utm_medium=desktop_qr&utm_campaign=homepage',
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15'
+    });
+    assert.strictEqual(
+      iosQrRes.replacedUrl,
+      'https://apps.apple.com/app/id6800161248?pt=128001612&ct=landing&mt=8',
+      'TASK-387: desktop QR /get link must forward App Store landing campaign token'
+    );
     passed++;
   }
 

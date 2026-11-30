@@ -41,6 +41,9 @@ requireText("clickable App Store handoff", landing, /<a[^>]*href="https:\/\/apps
 // all — the history under each tab is generated from the published releases — so the page cannot
 // outrun the store by construction rather than by anyone remembering to edit a string.
 forbidText("hardcoded store version in a release panel", landing, /<h3>(?:Google Play|Apple App Store)[^<]*\(v\d/);
+forbidText("stale New in 1.9.3 badges", landing, /New in 1\.9\.3/i);
+requireText("desktop QR handoff card", landing, /id="desktopQrCard"[\s\S]*https:\/\/trackme\.shvms\.in\/get\?utm_source=landing&amp;utm_medium=desktop_qr&amp;utm_campaign=homepage/);
+requireText("landing CTA keepalive telemetry", landing, /keepalive:\s*true[\s\S]*cta_location/);
 requireText("pinned Android 1.8.6 release", app, /tag_name: 'v1\.8\.6'/);
 requireText("pinned iOS 1.8.6 release", app, /'track-me-ios': \[[\s\S]*tag_name: 'v1\.8\.6'/);
 // The page has claimed an unreleased build as live before, and copy that outruns the store is the
