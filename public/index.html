@@ -9,7 +9,11 @@
     <meta property="og:title" content="TrackMe | Free Offline GPS Tracker, 1-Tap Live Share & Speedometer">
     <meta property="og:description" content="Record drives, rides, walks, and runs 100% offline. Share your live location in 1 tap, notify Trusted Contacts, and let hands-free Auto-Stop & Auto-Start handle daily commutes.">
     <meta property="og:url" content="https://trackme.shvms.in/">
-    <meta property="og:image" content="https://trackme.shvms.in/assets/trackme-social-card.svg">
+    <meta property="og:image" content="https://trackme.shvms.in/assets/trackme-social-card.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="TrackMe wordmark and a cyan route line on a dark grid">
+    <meta property="og:site_name" content="TrackMe">
     <link rel="canonical" href="https://trackme.shvms.in/">
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
     <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png">
@@ -21,6 +25,118 @@
     <link rel="stylesheet" href="/style.css?v=3">
     <script src="/firebase-config.js"></script>
     <script type="module" src="/app.js"></script>
+    <meta name="twitter:image" content="https://trackme.shvms.in/assets/trackme-social-card.png">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://trackme.shvms.in/#organization",
+          "name": "TrackMe",
+          "url": "https://trackme.shvms.in/"
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://trackme.shvms.in/#website",
+          "name": "TrackMe",
+          "url": "https://trackme.shvms.in/",
+          "publisher": {
+            "@id": "https://trackme.shvms.in/#organization"
+          }
+        },
+        {
+          "@type": [
+            "SoftwareApplication",
+            "MobileApplication"
+          ],
+          "@id": "https://trackme.shvms.in/#app",
+          "name": "TrackMe",
+          "url": "https://trackme.shvms.in/",
+          "image": "https://trackme.shvms.in/assets/trackme-social-card.png",
+          "operatingSystem": "Android, iOS",
+          "applicationCategory": "NavigationApplication",
+          "offers": {
+            "@type": "Offer",
+            "price": 0,
+            "priceCurrency": "USD"
+          },
+          "downloadUrl": "https://trackme.shvms.in/get",
+          "sameAs": [
+            "https://play.google.com/store/apps/details?id=in.shvms.trackme",
+            "https://apps.apple.com/app/id6800161248"
+          ],
+          "featureList": [
+            "Offline GPS trip recording",
+            "Optional live location sharing",
+            "Hands-free trip tracking",
+            "GPX export"
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What works without internet or an account?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "All of your personal tracking does. You can record car drives, motorcycle rides, walks, bike rides, and runs with zero cell signal and no account — your route, speed, distance, duration, and elevation are calculated right on your phone and saved there. Hands-free Auto-Stop & Auto-Start, history charts, GPX import/export, and shareable route cards also work completely offline."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How does 1-Tap Live Location Sharing work, and does the viewer need the app?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Tap Share Live Location right from the Home screen (or during any active trip). Anyone you send the link to can watch your live path, speed, direction, and arrival countdown in any web browser with no app and no account required — or open it inside the TrackMe app if they have it installed. When you pause or stop at a light, viewers see a clean paused indicator instead of messy GPS zig-zags, and TrackMe automatically spaces out updates (15s default) to save your battery."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What are Trusted Contacts, and do you read my phone’s address book?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Never — TrackMe never asks for your phone’s contacts permission. Instead, you can invite up to 5 family members or close friends using a private one-time link (requires TrackMe v1.9.3 or newer on both phones). Once connected, turning on Live Share can notify your Trusted Contacts automatically with an instant push alert so you don’t have to copy and paste links before driving."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How does hands-free Auto-Stop & Auto-Start (Continuous Trip Tracking) work?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "If you often forget to press Stop when you get home or forget to start recording your return trip, turn on Continuous Trip Tracking in Settings → Advanced Settings. When you stay indoors for your chosen window (5, 10, 15, or 30 minutes), TrackMe automatically ends the trip and trims out the idle time you spent sitting inside. It then waits quietly in low-power standby (up to 2 hours) and automatically starts recording your next trip when you start moving again."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Who can see my live-share link, and when does it stop?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Only people who have your unique link (or Trusted Contacts you chose to notify) can view your live session while it is active. You can stop sharing in one tap at any time, and every live session automatically expires when your chosen timer ends."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Can I export my trips or delete my data anytime?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. You can export any single trip as a standard GPX file from the app, request a full ZIP archive of your cloud profile and ride history from the Account section below, or permanently delete your account and every cloud record in one step."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How do I report a problem or ask for help?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Email TrackMe support anytime, or sign in below to send feedback directly from your account area."
+              }
+            }
+          ]
+        }
+      ]
+    }
+    </script>
 </head>
 <body data-landing-variant="v2">
     <a class="skip-link" href="#main-content">Skip to content</a>

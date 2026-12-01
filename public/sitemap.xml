@@ -2,9 +2,15 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
         <loc>https://trackme.shvms.in/</loc>
+        <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
+        <loc>https://trackme.shvms.in/get</loc>
+        <lastmod>2026-12-01</lastmod>
     </url>
     <url>
         <loc>https://trackme.shvms.in/blogs</loc>
+        <lastmod>2026-08-10</lastmod>
     </url>
     <url>
         <loc>https://trackme.shvms.in/blogs/group-ride-architecture</loc>
@@ -12,5 +18,6 @@
     </url>
     <url>
         <loc>https://trackme.shvms.in/privacy.html</loc>
+        <lastmod>2026-12-01</lastmod>
     </url>
 </urlset>

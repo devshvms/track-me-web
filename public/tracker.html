@@ -2,19 +2,23 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="robots" content="noindex, nofollow">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="apple-itunes-app" id="smartAppBanner" content="app-id=6800161248, app-argument=https://trackme.shvms.in/live/">
     <meta name="theme-color" content="#0b1320">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="TrackMe">
     <meta property="og:title" id="ogTitle" content="TrackMe Live Ride Tracking · Real-Time GPS Sharing">
-    <meta property="og:description" id="ogDesc" content="Follow this ride live in real time with private GPS breadcrumbs, speed, and ETA. Free & open-source.">
-    <meta property="og:image" id="ogImage" content="https://trackme.shvms.in/assets/trackme-social-card.svg">
+    <meta property="og:description" id="ogDesc" content="Follow this live trip in real time — speed, route, and arrival status in any browser. Free &amp; private on TrackMe.">
+    <meta property="og:image" id="ogImage" content="https://trackme.shvms.in/assets/trackme-social-card.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="TrackMe wordmark and a cyan route line on a dark grid">
     <meta property="og:url" id="ogUrl" content="https://trackme.shvms.in/live">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" id="twTitle" content="TrackMe Live Ride Tracking">
-    <meta name="twitter:description" id="twDesc" content="Follow this ride live in real time with private GPS breadcrumbs, speed, and ETA. Free & open-source.">
-    <meta name="twitter:image" id="twImage" content="https://trackme.shvms.in/assets/trackme-social-card.svg">
+    <meta name="twitter:description" id="twDesc" content="Follow this live trip in real time — speed, route, and arrival status in any browser. Free &amp; private on TrackMe.">
+    <meta name="twitter:image" id="twImage" content="https://trackme.shvms.in/assets/trackme-social-card.png">
     <title id="pageTitle">TrackMe Live Ride Tracking · Real-Time GPS Sharing</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style>
@@ -1075,18 +1079,18 @@
             if (cleanName) {
                 if (isStopped) {
                     titleText = `${cleanName}'s Ride on TrackMe · Trip Completed`;
-                    descText = `View ${cleanName}'s completed route, distance, and duration on TrackMe. Private, free & open-source.`;
+                    descText = `View ${cleanName}'s completed route, distance, and duration on TrackMe. Free and private on TrackMe.`;
                 } else {
                     titleText = `${cleanName}'s Live Ride · TrackMe`;
-                    descText = `Follow ${cleanName} live in real time on TrackMe with private GPS breadcrumbs, speed, and ETA. Free & open-source.`;
+                    descText = `Follow ${cleanName} live in real time on TrackMe with private GPS breadcrumbs, speed, and ETA. Free and private on TrackMe.`;
                 }
             } else {
                 if (isStopped) {
                     titleText = 'TrackMe Live Ride Tracking · Trip Completed';
-                    descText = 'View this completed route, distance, and duration on TrackMe. Private, free & open-source.';
+                    descText = 'View this completed route, distance, and duration on TrackMe. Free and private on TrackMe.';
                 } else {
                     titleText = 'TrackMe Live Ride Tracking · Real-Time GPS Sharing';
-                    descText = 'Follow this ride live in real time with private GPS breadcrumbs, speed, and ETA. Free & open-source.';
+                    descText = 'Follow this live trip in real time with speed, route, and arrival status. Free and private on TrackMe.';
                 }
             }
 

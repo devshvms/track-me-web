@@ -129,3 +129,46 @@ if (relativeRefs.length > 0) {
 } else {
   console.log("  ✓ every index.html asset reference is absolute");
 }
+
+// Keep the structured FAQ and raster link previews aligned with the public pages.
+const assert = require("node:assert/strict");
+const structuredData = landing.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+assert.ok(structuredData, "landing JSON-LD");
+const graph = JSON.parse(structuredData[1])["@graph"];
+const software = graph.find((item) => Array.isArray(item["@type"]) && item["@type"].includes("SoftwareApplication"));
+assert.equal(software.offers.price, 0);
+assert.deepEqual(software.sameAs, [
+  "https://play.google.com/store/apps/details?id=in.shvms.trackme",
+  "https://apps.apple.com/app/id6800161248",
+]);
+assert.equal(graph.filter((item) => ["Organization", "WebSite"].includes(item["@type"])).length, 2);
+const decode = { amp: "&", mdash: "—", rsquo: "’", rarr: "→" };
+const visibleText = (markup) => markup.replace(/<[^>]*>/g, "").replace(/&([a-z]+);/g, (entity, key) => decode[key] ?? entity);
+const faq = graph.find((item) => item["@type"] === "FAQPage").mainEntity;
+const support = landing.match(/<section id="support"[\s\S]*?<\/section>/)[0];
+const visibleFaq = [...support.matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/g)];
+assert.equal(visibleFaq.length, 7);
+assert.deepEqual(
+  faq.map((question) => [question.name, question.acceptedAnswer.text]),
+  visibleFaq.map(([, question, answer]) => [visibleText(question), visibleText(answer)]),
+);
+
+const socialCard = fs.readFileSync(path.join(publicDir, "assets/trackme-social-card.png"));
+assert.deepEqual(socialCard.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+assert.equal(socialCard.readUInt32BE(16), 1200);
+assert.equal(socialCard.readUInt32BE(20), 630);
+for (const page of ["index", "tracker", "get", "privacy", "blogs", "blog/group-ride-architecture"]) {
+  const html = fs.readFileSync(path.join(publicDir, page + ".html"), "utf8");
+  requireText(page + " Open Graph image", html, /property="og:image"[^>]*content="https:\/\/trackme\.shvms\.in\/assets\/trackme-social-card\.png"/);
+  requireText(page + " Twitter image", html, /name="twitter:image"[^>]*content="https:\/\/trackme\.shvms\.in\/assets\/trackme-social-card\.png"/);
+}
+const tracker = fs.readFileSync(path.join(publicDir, "tracker.html"), "utf8");
+const robots = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
+const sitemap = fs.readFileSync(path.join(publicDir, "sitemap.xml"), "utf8");
+requireText("live viewer noindex", tracker, /<meta name="robots" content="noindex, nofollow">/);
+forbidText("stale live viewer license claim", tracker, /open-source/i);
+forbidText("live viewer crawler block", robots, /^Disallow:\s*\/live(?:\/|$)/m);
+assert.deepEqual(
+  [...sitemap.matchAll(/<loc>https:\/\/trackme\.shvms\.in([^<]+)<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)].map(([, url]) => url),
+  ["/", "/get", "/blogs", "/blogs/group-ride-architecture", "/privacy.html"],
+);
