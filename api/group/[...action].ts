@@ -2,7 +2,12 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { requireUser, sendAuthError } from '../../lib/auth';
 import { sendRedisError } from '../../lib/redis';
 import { captureTelemetryEvent } from '../../lib/posthog';
-import { checkCodeLookupLimit, checkJoinAttemptLimit } from '../../lib/group/rate-limit';
+import {
+  checkCodeLookupLimit,
+  checkGroupCreateLimit,
+  checkJoinAttemptLimit,
+  sendRateLimited,
+} from '../../lib/group/rate-limit';
 import {
   GHOST_TTL_MS,
   MIN_WRITE_INTERVAL_MS,
@@ -141,6 +146,15 @@ async function handleCreate(request: VercelRequest, response: VercelResponse) {
 
     const size = resolveMaxMembers(body.maxMembers);
     if (!size.ok) return response.status(400).json({ error: size.error });
+
+    const createLimit = await checkGroupCreateLimit(decoded.uid);
+    if (!createLimit.allowed) {
+      return sendRateLimited(
+        response,
+        createLimit.retryAfterSec,
+        'Too many group sessions created recently. Please wait a few minutes and try again.',
+      );
+    }
 
     const now = Date.now();
     const expiresAt = now + duration.value * 60 * 1000;

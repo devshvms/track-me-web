@@ -190,6 +190,8 @@ test('startHandler GET ?inbox=1 returns active invite when session is active and
 
   // Clean up
   await redis.del(`session:${sessionId}`);
+  await redis.del('rl:abuse:live_start:5m:test-user-owner-123');
+  await redis.del('rl:abuse:live_start:24h:test-user-owner-123');
 });
 
 test('startHandler POST validates duration limits and rejects > 1440 min with 400', async () => {
@@ -240,6 +242,8 @@ test('startHandler POST initializes session with pipelined stats and trimmed bou
 
   // Clean up
   await redis.del(`session:${sessionId}`);
+  await redis.del('rl:abuse:live_start:5m:test-user-owner-123');
+  await redis.del('rl:abuse:live_start:24h:test-user-owner-123');
 });
 
 test('dispatchTrustedWatcherNotifications executes concurrently via Promise.all and handles tokens & errors', async () => {
@@ -513,6 +517,7 @@ test('startHandler H-2 single-use create_watcher_invite and accept_watcher flow 
     } as any, selfRes as any);
     assert.strictEqual(selfRes.captured.statusCode, 400);
     await redis.del(`watcher_invite:${createSelfRes.captured.body.code}`);
+    await redis.del('rl:abuse:watcher_invite:10m:uid-rider-1');
   } finally {
     (auth as any).verifyIdToken = origVerify;
     firebaseMod.db = origDb;
