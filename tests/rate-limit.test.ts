@@ -254,6 +254,96 @@ test('Lua script execution path handles scriptLoad, evalSha, NOSCRIPT fallback, 
   resetRateLimitScriptCache();
 });
 
+test('Zero TTL on expiring counters clamps to 1s without resetting to full window across Lua and fallback paths', async () => {
+  resetRateLimitScriptCache();
+
+  // 1) Lua path: [0, 0, 2] daily, [0, 0, 1] short, [11, 0] invite -> all 1s
+  let dualReturn: unknown[] = [0, 0, 2];
+  let singleReturn: unknown[] = [11, 0];
+  const luaBoundaryRedis = {
+    async scriptLoad(src: string) {
+      return src === DUAL_WINDOW_RATE_LIMIT_SCRIPT ? 'sha-dual' : 'sha-single';
+    },
+    async evalSha(sha: string) {
+      return sha === 'sha-dual' ? dualReturn : singleReturn;
+    },
+    async eval(src: string) {
+      return src === DUAL_WINDOW_RATE_LIMIT_SCRIPT ? dualReturn : singleReturn;
+    },
+  };
+
+  dualReturn = [0, 0, 2];
+  assert.strictEqual((await checkLiveShareStartLimit('zero-daily', luaBoundaryRedis)).retryAfterSec, 1);
+
+  dualReturn = [0, 0, 1];
+  assert.strictEqual((await checkGroupCreateLimit('zero-short', luaBoundaryRedis)).retryAfterSec, 1);
+
+  singleReturn = [11, 0];
+  assert.strictEqual((await checkWatcherInviteLimit('zero-invite', luaBoundaryRedis)).retryAfterSec, 1);
+
+  // 2) Lua path: negative or malformed TTL falls back to the explicit window
+  for (const badTtl of [-1, -2, 'bad', undefined] as unknown[]) {
+    dualReturn = [0, badTtl, 2];
+    assert.strictEqual((await checkLiveShareStartLimit('bad-daily', luaBoundaryRedis)).retryAfterSec, 86400);
+
+    dualReturn = [0, badTtl, 1];
+    assert.strictEqual((await checkLiveShareStartLimit('bad-short', luaBoundaryRedis)).retryAfterSec, LIVE_SHARE_SHORT_WINDOW_SEC);
+
+    singleReturn = [11, badTtl];
+    assert.strictEqual((await checkWatcherInviteLimit('bad-invite', luaBoundaryRedis)).retryAfterSec, 600);
+  }
+  resetRateLimitScriptCache();
+
+  // 3) Fallback path (no Lua): ttl === 0 returns 1s and NEVER calls expire() to renew near-expiry counters
+  let expireCalls = 0;
+  let mockTtl = 0;
+  const fallbackBoundaryRedis = {
+    async get(key: string) {
+      if (key.includes(':24h:')) return String(LIVE_SHARE_DAILY_LIMIT);
+      if (key.includes(':10m:')) return String(GROUP_CREATE_SHORT_LIMIT);
+      return null;
+    },
+    async incr() {
+      return WATCHER_INVITE_RATE_LIMIT + 1;
+    },
+    async ttl() {
+      return mockTtl;
+    },
+    async expire() {
+      expireCalls += 1;
+      return 1;
+    },
+  };
+
+  mockTtl = 0;
+  expireCalls = 0;
+  const dailyZeroFallback = await checkLiveShareStartLimit('fb-zero-daily', fallbackBoundaryRedis);
+  assert.strictEqual(dailyZeroFallback.allowed, false);
+  assert.strictEqual(dailyZeroFallback.retryAfterSec, 1);
+  assert.strictEqual(expireCalls, 0, 'Daily zero-TTL must not renew expire timer');
+
+  const singleZeroFallback = await checkWatcherInviteLimit('fb-zero-single', fallbackBoundaryRedis);
+  assert.strictEqual(singleZeroFallback.allowed, false);
+  assert.strictEqual(singleZeroFallback.retryAfterSec, 1);
+  assert.strictEqual(expireCalls, 0, 'Single-window zero-TTL must not renew expire timer');
+
+  // 4) Fallback path: missing/negative TTL (-1, -2, NaN) DOES call expire() and restores full window
+  for (const missingTtl of [-1, -2, Number.NaN]) {
+    mockTtl = missingTtl;
+    expireCalls = 0;
+    const dailyMissing = await checkLiveShareStartLimit('fb-miss-daily', fallbackBoundaryRedis);
+    assert.strictEqual(dailyMissing.allowed, false);
+    assert.strictEqual(dailyMissing.retryAfterSec, 86400);
+    assert.strictEqual(expireCalls, 1);
+
+    expireCalls = 0;
+    const singleMissing = await checkWatcherInviteLimit('fb-miss-single', fallbackBoundaryRedis);
+    assert.strictEqual(singleMissing.allowed, false);
+    assert.strictEqual(singleMissing.retryAfterSec, 600);
+    assert.strictEqual(expireCalls, 1);
+  }
+});
+
 async function main() {
   let passed = 0;
   const failures: string[] = [];

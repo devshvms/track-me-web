@@ -208,6 +208,19 @@ async function check(key: string, limit: number, windowSec: number): Promise<Rat
   return checkWithRedis(redis, key, limit, windowSec);
 }
 
+/**
+ * Normalizes a Redis TTL sample into a retry-after wait (minimum 1s).
+ * Redis returns 0 when a key has <1s remaining and negative values (-1/-2) only
+ * when missing/unbounded, so 0 must clamp to 1s rather than resetting to fullWindow.
+ */
+function normalizeRetryAfterTtl(rawTtl: unknown, fallbackWindowSec: number): number {
+  const parsed = Number(rawTtl);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return Math.max(1, Math.ceil(fallbackWindowSec));
+  }
+  return Math.max(1, Math.ceil(parsed));
+}
+
 async function runSingleScript(redis: any, key: string, windowSec: number): Promise<[number, number]> {
   const keys = [key];
   const argumentsList = [String(windowSec)];
@@ -221,9 +234,9 @@ async function runSingleScript(redis: any, key: string, windowSec: number): Prom
     raw = await redis.eval(RATE_LIMIT_SCRIPT, { keys, arguments: argumentsList });
   }
   if (Array.isArray(raw)) {
-    return [Number(raw[0]), Math.max(1, Number(raw[1]) || windowSec)];
+    return [Number(raw[0]), normalizeRetryAfterTtl(raw[1], windowSec)];
   }
-  return [Number(raw), windowSec];
+  return [Number(raw), Math.max(1, Math.ceil(windowSec))];
 }
 
 async function checkWithRedis(
@@ -234,26 +247,26 @@ async function checkWithRedis(
 ): Promise<RateLimitResult> {
   if (typeof redis?.scriptLoad === 'function' && typeof redis?.evalSha === 'function' && typeof redis?.eval === 'function') {
     const [count, ttl] = await runSingleScript(redis, key, windowSec);
-    return { allowed: count <= limit, count, retryAfterSec: Math.max(1, ttl) };
+    return { allowed: count <= limit, count, retryAfterSec: ttl };
   }
 
   // In-memory _mockRedis fallback (no Lua engine)
   const count = Number(await redis.incr(key));
-  let ttl = typeof redis.ttl === 'function' ? Number(await redis.ttl(key)) : -1;
-  if (count === 1 || ttl < 0) {
+  const rawTtl = typeof redis.ttl === 'function' ? Number(await redis.ttl(key)) : -1;
+  if (count === 1 || !Number.isFinite(rawTtl) || rawTtl < 0) {
     await redis.expire(key, windowSec);
-    ttl = windowSec;
+    return { allowed: count <= limit, count, retryAfterSec: Math.max(1, Math.ceil(windowSec)) };
   }
-  return { allowed: count <= limit, count, retryAfterSec: Math.max(1, ttl) };
+  return { allowed: count <= limit, count, retryAfterSec: normalizeRetryAfterTtl(rawTtl, windowSec) };
 }
 
 async function ensureTtlSeconds(redis: any, key: string, fallbackSec: number): Promise<number> {
-  const ttl = typeof redis.ttl === 'function' ? Number(await redis.ttl(key)) : -1;
-  if (ttl <= 0) {
+  const rawTtl = typeof redis.ttl === 'function' ? Number(await redis.ttl(key)) : -1;
+  if (!Number.isFinite(rawTtl) || rawTtl < 0) {
     await redis.expire(key, fallbackSec);
-    return fallbackSec;
+    return Math.max(1, Math.ceil(fallbackSec));
   }
-  return ttl;
+  return Math.max(1, Math.ceil(rawTtl));
 }
 
 async function checkDualWindowWithRedis(
@@ -284,11 +297,11 @@ async function checkDualWindowWithRedis(
     }
     const tuple = Array.isArray(raw) ? raw : [Number(raw), shortWindowSec, 1];
     const allowed = Number(tuple[0]) === 1;
-    const ttl = Number(tuple[1]) || (Number(tuple[2]) === 2 ? dailyWindowSec : shortWindowSec);
+    const fallbackWindowSec = Number(tuple[2]) === 2 ? dailyWindowSec : shortWindowSec;
     return {
       allowed,
       count: allowed ? 1 : (Number(tuple[2]) === 2 ? dailyLimit : shortLimit),
-      retryAfterSec: allowed ? 0 : Math.max(1, ttl),
+      retryAfterSec: allowed ? 0 : normalizeRetryAfterTtl(tuple[1], fallbackWindowSec),
     };
   }
 
