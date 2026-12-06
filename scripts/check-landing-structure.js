@@ -44,6 +44,11 @@ forbidText("hardcoded store version in a release panel", landing, /<h3>(?:Google
 forbidText("stale New in 1.9.3 badges", landing, /New in 1\.9\.3/i);
 requireText("desktop QR handoff card", landing, /id="desktopQrCard"[\s\S]*https:\/\/trackme\.shvms\.in\/get\?utm_source=landing&amp;utm_medium=desktop_qr&amp;utm_campaign=homepage[\s\S]*id="desktopQrManualInput"/);
 requireText("landing CTA keepalive telemetry", landing, /keepalive:\s*true[\s\S]*cta_location/);
+requireText("milestone trust poster band", landing, /id="milestone"[\s\S]*1,000\+[\s\S]*200\+[\s\S]*Material 3[\s\S]*Liquid Glass/);
+if (!fs.existsSync(path.join(publicDir, "assets", "milestone-road-bg.webp"))) {
+  throw new Error("Missing milestone poster background asset: assets/milestone-road-bg.webp");
+}
+process.stdout.write("milestone poster road background asset: present\n");
 requireText("pinned Android 1.8.6 release", app, /tag_name: 'v1\.8\.6'/);
 requireText("pinned iOS 1.8.6 release", app, /'track-me-ios': \[[\s\S]*tag_name: 'v1\.8\.6'/);
 // The page has claimed an unreleased build as live before, and copy that outruns the store is the
