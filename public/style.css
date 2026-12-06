@@ -480,6 +480,9 @@ body.is-android .store-cta[data-download-platform="android"] img {
     color: var(--muted);
 }
 
+.milestone-copy {
+    min-width: 0;
+}
 .milestone-poster {
     position: relative;
     margin: 0;
@@ -489,6 +492,8 @@ body.is-android .store-cta[data-download-platform="android"] img {
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 24px 52px rgba(0, 0, 0, 0.48);
     overflow: hidden;
+    min-width: 0;
+    max-width: 100%;
 }
 .mp-photo-bg {
     position: absolute;
@@ -547,6 +552,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
     color: #fca5a5;
     font-size: 0.74rem;
     font-weight: 700;
+    max-width: 100%;
 }
 .mp-msg-chip {
     display: inline-flex;
@@ -559,12 +565,13 @@ body.is-android .store-cta[data-download-platform="android"] img {
     color: var(--ink);
     font-size: 0.74rem;
     font-weight: 600;
+    max-width: 100%;
 }
 .mp-cards {
     position: relative;
     z-index: 2;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
     align-items: stretch;
 }
@@ -577,6 +584,8 @@ body.is-android .store-cta[data-download-platform="android"] img {
     flex-direction: column;
     gap: 10px;
     justify-content: space-between;
+    min-width: 0;
+    max-width: 100%;
 }
 .mp-badge-m3 {
     display: inline-flex;
@@ -592,10 +601,11 @@ body.is-android .store-cta[data-download-platform="android"] img {
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+    max-width: 100%;
 }
 .mp-m3-tiles {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
 .mp-m3-tile {
@@ -603,6 +613,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
     border: 1px solid #283342;
     border-radius: 14px;
     padding: 9px 10px;
+    min-width: 0;
 }
 .mp-m3-tile span {
     display: block;
@@ -623,11 +634,13 @@ body.is-android .store-cta[data-download-platform="android"] img {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
     background: #1f2a38;
     border: 1px solid #304154;
     border-radius: 14px;
     padding: 9px 11px;
+    min-width: 0;
 }
 .mp-m3-speed small {
     display: block;
@@ -650,12 +663,13 @@ body.is-android .store-cta[data-download-platform="android"] img {
     color: #8ed5ff;
     font-size: 0.66rem;
     font-weight: 700;
-    white-space: nowrap;
+    max-width: 100%;
 }
 .mp-m3-dock {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
     padding-top: 2px;
 }
@@ -667,6 +681,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
     color: #8ed5ff;
     font-size: 0.72rem;
     font-weight: 700;
+    max-width: 100%;
 }
 .mp-m3-fab {
     width: 38px;
@@ -676,6 +691,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
 }
 
 .mp-ios {
@@ -693,6 +709,8 @@ body.is-android .store-cta[data-download-platform="android"] img {
     justify-content: space-between;
     gap: 10px;
     overflow: hidden;
+    min-width: 0;
+    max-width: 100%;
 }
 .mp-ios-map {
     position: absolute;
@@ -709,6 +727,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 6px;
 }
 .mp-badge-ios {
@@ -726,7 +745,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    white-space: nowrap;
+    max-width: 100%;
 }
 .mp-live-pill {
     display: inline-flex;
@@ -741,7 +760,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
     color: #ecfeff;
     font-size: 0.62rem;
     font-weight: 700;
-    white-space: nowrap;
+    max-width: 100%;
 }
 .mp-live-pill i {
     width: 6px;
@@ -774,7 +793,7 @@ body.is-android .store-cta[data-download-platform="android"] img {
 }
 .mp-ios-hud {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
     text-align: center;
     padding: 10px;
@@ -784,6 +803,9 @@ body.is-android .store-cta[data-download-platform="android"] img {
     -webkit-backdrop-filter: blur(18px) saturate(180%);
     border: 1px solid rgba(255, 255, 255, 0.28);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.mp-ios-hud > div {
+    min-width: 0;
 }
 .mp-ios-hud span {
     display: block;
@@ -812,14 +834,51 @@ body.is-android .store-cta[data-download-platform="android"] img {
 }
 @media (max-width: 980px) {
     .milestone-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 @media (max-width: 560px) {
     .mp-cards {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .milestone-stats {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (max-width: 420px) {
+    .milestone-grid {
+        padding: 18px 14px;
+        gap: 20px;
+    }
+    .milestone-poster {
+        padding: 14px;
+    }
+    .mp-m3,
+    .mp-ios {
+        padding: 11px;
+    }
+    .mp-m3-tiles {
+        gap: 6px;
+    }
+    .mp-m3-speed {
+        padding: 8px 9px;
+    }
+    .mp-m3-speed strong {
+        font-size: 1.08rem;
+    }
+    .mp-ios-hud {
+        padding: 8px 6px;
+        gap: 4px;
+    }
+    .mp-ios-hud span {
+        font-size: 0.58rem;
+    }
+    .mp-ios-hud strong {
+        font-size: 0.82rem;
+    }
+    .mp-signal-chip,
+    .mp-msg-chip {
+        font-size: 0.68rem;
+        padding: 4px 9px;
     }
 }
