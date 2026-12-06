@@ -10,6 +10,11 @@ import {
   normalizeWatcherUids,
   MAX_AUTO_WATCHERS,
 } from '../../lib/track/watchers';
+import {
+  checkLiveShareStartLimit,
+  checkWatcherInviteLimit,
+  sendRateLimited,
+} from '../../lib/group/rate-limit';
 
 export default async function handler(
   request: VercelRequest,
@@ -72,6 +77,14 @@ export default async function handler(
 
     if (request.body?.action === 'create_watcher_invite') {
       const redis = await getRedisClient();
+      const inviteLimit = await checkWatcherInviteLimit(decoded.uid, redis);
+      if (!inviteLimit.allowed) {
+        return sendRateLimited(
+          response,
+          inviteLimit.retryAfterSec,
+          'Too many trusted watcher invites created recently. Please wait a few minutes and try again.',
+        );
+      }
       const rawName = typeof request.body?.displayName === 'string' && request.body.displayName.trim()
         ? request.body.displayName.trim()
         : (decoded.name || decoded.email?.split('@')[0] || 'Rider');
@@ -210,6 +223,14 @@ export default async function handler(
     const shouldNotifyWatchersOnEnd = notifyWatchersOnEnd === true;
 
     const redis = await getRedisClient();
+    const startLimit = await checkLiveShareStartLimit(decoded.uid, redis);
+    if (!startLimit.allowed) {
+      return sendRateLimited(
+        response,
+        startLimit.retryAfterSec,
+        'Too many live share links created recently. Please wait a few minutes and try again.',
+      );
+    }
 
     const now = Date.now();
     const sessionId = crypto.randomUUID();
