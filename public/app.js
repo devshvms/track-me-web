@@ -259,18 +259,6 @@ if (exportBtn) {
 const pinnedReleases = {
     'track-me-android': [
         {
-            tag_name: 'v1.9.5',
-            name: 'TrackMe v1.9.5',
-            published_at: '2026-12-07T00:00:00Z',
-            body: [
-                '1-Tap Activity Mode Selector: Pick Drive, Moto, Walk, Bike, Run, or Auto directly above the Start control.',
-                '3-Ride Habit Bridge & First-Trip Export: Highlights first-trip insights and 1-tap Route Card sharing right from Home after rides #1 and #2.',
-                'Private Trip-Ended Assurance: Optionally notify selected Trusted Watchers when you confirm ending a shared trip, with honest end-state views in the browser.',
-                'Cleaner Interrupted-Ride Recovery & Battery Guard: Trims trailing indoor stillness on rescued trips, credits stats/reveals idempotently, and surfaces a 1-tap background battery exemption only when a trip was interrupted.',
-                'Stability & Share Hardening: Fixes the Weekly Recap Share crash (`FileProvider` export path alignment), hardens all image/video/comparison/GPX share choosers, bounds cloud sync memory, guards Maps camera projection calls, and smoothly handles server rate-limit cooldowns.'
-            ].join('\n\n')
-        },
-        {
             tag_name: 'v1.9.4',
             name: 'TrackMe v1.9.4',
             published_at: '2026-11-24T00:00:00Z',
@@ -337,21 +325,9 @@ const pinnedReleases = {
     ],
     'track-me-ios': [
         {
-            tag_name: 'v1.9.5',
-            name: 'TrackMe v1.9.5',
-            published_at: '2026-12-07T00:00:00Z',
-            body: [
-                '1-Tap Activity Mode Selector: Pick Drive, Moto, Walk, Bike, Run, or Auto directly above the Start control.',
-                'First-Trip Home Insights & Route Card Export: Highlights saved trip progress after rides #1 and #2 with 1-tap Route Card sharing.',
-                'Private Trip-Ended Assurance: Optionally notify selected Trusted Watchers when you confirm ending a shared trip.',
-                'Background GPS & Launch Reliability: Guards stationary CoreLocation pause storms indoors, avoids Swift Charts degenerate domains, prevents Firestore LevelDB locked-launch crashes, and trims stationary tails on recovered trips.',
-                'Hardened Share Sheets & Localization: Uses atomic share-sheet payloads across Weekly Recap, templates, videos, and group invites, sanitizes GPX filenames, and adds localized rate-limit cooldown messaging.'
-            ].join('\n\n')
-        },
-        {
             tag_name: 'v1.9.4',
             name: 'TrackMe v1.9.4',
-            published_at: '2026-11-24T00:00:00Z',
+            published_at: '2026-11-27T06:38:27Z',
             body: [
                 'Hands-Free Auto-Start Conversion: Arm Continuous Trip Tracking right from a short indoor test or Home banner.',
                 'Stationary GPS Dwell Accuracy: Timer-driven dwell evaluation keeps auto-end reliable while GPS throttling is active.',
@@ -538,7 +514,7 @@ function initReleases() {
     fetchReleases(
         'track-me-ios',
         'dynamic-ios-releases',
-        'iOS release notes will appear here as they are published. The latest App Store release is v1.9.5.'
+        'iOS release notes will appear here as they are published. The latest App Store release is v1.9.4.'
     );
 }
 

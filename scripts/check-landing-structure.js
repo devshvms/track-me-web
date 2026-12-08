@@ -147,6 +147,24 @@ assert.deepEqual(software.sameAs, [
   "https://apps.apple.com/app/id6800161248",
 ]);
 assert.equal(graph.filter((item) => ["Organization", "WebSite"].includes(item["@type"])).length, 2);
+// Keep JSON-LD softwareVersion aligned with the top pinned public releases and App Store fallback in app.js.
+assert.equal(typeof software.softwareVersion, "string", "softwareVersion must be a string");
+assert.match(software.softwareVersion, /^\d+\.\d+\.\d+$/, "softwareVersion must be semver");
+const androidTopPin = app.match(/'track-me-android':\s*\[\s*\{\s*tag_name:\s*'v(\d+\.\d+\.\d+)'/);
+const iosTopPin = app.match(/'track-me-ios':\s*\[\s*\{\s*tag_name:\s*'v(\d+\.\d+\.\d+)'/);
+const iosFallbackVer = app.match(/The latest App Store release is v(\d+\.\d+\.\d+)\./);
+assert.ok(androidTopPin, "top pinned Android release tag");
+assert.ok(iosTopPin, "top pinned iOS release tag");
+assert.ok(iosFallbackVer, "iOS fallback version string");
+assert.equal(androidTopPin[1], software.softwareVersion, "Android pinned top release matches JSON-LD softwareVersion");
+assert.equal(iosTopPin[1], software.softwareVersion, "iOS pinned top release matches JSON-LD softwareVersion");
+assert.equal(iosFallbackVer[1], software.softwareVersion, "iOS fallback text matches JSON-LD softwareVersion");
+if (software.softwareVersion === "1.9.4") {
+  const releasesSection = landing.match(/<section id="releases"[\s\S]*?<\/section>/);
+  assert.ok(releasesSection, "releases section");
+  forbidText("unreleased 1.9.5 activity-mode claim in store panels", releasesSection[0], /1-tap activity modes/i);
+  forbidText("unreleased 1.9.5 pinned tag in app.js", app, /tag_name:\s*'v1\.9\.5'/);
+}
 const decode = { amp: "&", mdash: "—", rsquo: "’", rarr: "→" };
 const visibleText = (markup) => markup.replace(/<[^>]*>/g, "").replace(/&([a-z]+);/g, (entity, key) => decode[key] ?? entity);
 const faq = graph.find((item) => item["@type"] === "FAQPage").mainEntity;
