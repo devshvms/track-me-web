@@ -1,11 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getRedisClient } from '../../../lib/redis';
+import { getRedisClient } from '../redis';
 
 export const MAX_CONCURRENT_VIEWERS = parseInt(process.env.MAX_CONCURRENT_VIEWERS || '10', 10);
 export const STALE_VIEWER_WINDOW_MS = 40_000; // 40s prune cutoff (clients ping every 15s)
 export const MAX_VIEWER_ID_LENGTH = 128;
 
-export default async function handler(
+export async function handleTrackPing(
   request: VercelRequest,
   response: VercelResponse,
 ) {
@@ -104,3 +104,5 @@ export default async function handler(
     return response.status(500).json({ error: 'Internal Server Error' });
   }
 }
+
+export default handleTrackPing;

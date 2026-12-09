@@ -5,8 +5,8 @@ import locationHandler, {
   VIEWER_VISIBLE_FIELDS,
   deriveSessionTtlSeconds,
   getSessionCacheControl,
-} from '../api/track/[sessionId]/location';
-import pingHandler from '../api/track/[sessionId]/ping';
+} from '../lib/track/location-handler';
+import pingHandler from '../lib/track/ping-handler';
 import { getRedisClient } from '../lib/redis';
 import { auth } from '../lib/firebase';
 import {
