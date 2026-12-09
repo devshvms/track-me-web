@@ -7,7 +7,7 @@ import stopHandler, {
   MIN_POST_RIDE_BUFFER_SECONDS,
   MAX_SESSION_TTL_SECONDS,
   normalizeStopKind,
-} from '../api/track/[sessionId]/stop';
+} from '../lib/track/stop-handler';
 import { getRedisClient } from '../lib/redis';
 import { auth } from '../lib/firebase';
 import {
