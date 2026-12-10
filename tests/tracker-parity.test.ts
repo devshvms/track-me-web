@@ -16,9 +16,12 @@ function test(name: string, fn: () => void | Promise<void>) {
 }
 
 function extractInlineTrackerScript(html: string): string {
+  if (html.includes('<script src="/js/tracker-ui.js"></script>')) {
+    return fs.readFileSync(path.resolve(__dirname, '../public/js/tracker-ui.js'), 'utf8');
+  }
   const scripts = Array.from(html.matchAll(/<script(?:\s+src="([^"]+)")?[^>]*>([\s\S]*?)<\/script>/gi));
   const inline = scripts.find((m) => !m[1] && m[2].includes('parsedLivePath'));
-  assert.ok(inline, 'tracker.html must contain the main inline tracker script');
+  assert.ok(inline, 'tracker.html must contain the main tracker script or load /js/tracker-ui.js');
   return inline[2];
 }
 
@@ -178,13 +181,15 @@ function runTrackerInSandbox(options: {
 
 test('tracker.html loads /js/tracker-core.js and eliminates duplicate math/throttle definitions (M-2)', () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
+  const script = extractInlineTrackerScript(html);
   assert.ok(html.includes('<script src="/js/tracker-core.js"></script>'));
-  assert.ok(html.includes('TrackCore.parseLiveSessionPath'));
-  assert.ok(html.includes('TrackCore.evaluateSpectatorThrottleState'));
-  assert.ok(html.includes('TrackCore.decimatePolyline'));
-  assert.ok(html.includes('TrackCore.computeBackoffDelay'));
-  assert.ok(html.includes('TrackCore.computeViewerPingDelay'));
-  assert.ok(html.includes('TrackCore.shouldSkipPresencePing'));
+  assert.ok(html.includes('<script src="/js/tracker-ui.js"></script>'));
+  assert.ok(script.includes('TrackCore.parseLiveSessionPath'));
+  assert.ok(script.includes('TrackCore.evaluateSpectatorThrottleState'));
+  assert.ok(script.includes('TrackCore.decimatePolyline'));
+  assert.ok(script.includes('TrackCore.computeBackoffDelay'));
+  assert.ok(script.includes('TrackCore.computeViewerPingDelay'));
+  assert.ok(script.includes('TrackCore.shouldSkipPresencePing'));
 });
 
 test('TrackCore matches server-side duration.ts, trail.ts, and backoff.ts implementations without drift (M-2)', () => {
@@ -336,11 +341,17 @@ test('TrackCore.evaluateLivePauseState distinguishes auto-paused, manual paused,
 
 test('tracker.html renders greyed-out paused circle marker without heading cone and suppresses paused trail growth', () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
-  assert.ok(html.includes('id="pausedStatusContainer"'), 'paused status banner container should exist');
-  assert.ok(html.includes('.rider-pin-root.is-paused .human-marker'), 'rider badge should grey out when paused');
-  assert.ok(html.includes('else if (!isRiderPaused)'), 'trailPoints should suppress drift appends when paused');
-
+  const css = fs.existsSync(path.resolve(__dirname, '../public/css/tracker.css'))
+    ? fs.readFileSync(path.resolve(__dirname, '../public/css/tracker.css'), 'utf8')
+    : '';
   const script = extractInlineTrackerScript(html);
+  assert.ok(html.includes('id="pausedStatusContainer"'), 'paused status banner container should exist');
+  assert.ok(
+    css.includes('.rider-pin-root.is-paused .human-marker') || html.includes('.rider-pin-root.is-paused .human-marker'),
+    'rider badge should grey out when paused',
+  );
+  assert.ok(script.includes('else if (!isRiderPaused)'), 'trailPoints should suppress drift appends when paused');
+
   const fnMatch = script.match(/function buildHeadingConeSvg\([\s\S]*?\n {12}\}/);
   assert.ok(fnMatch, 'buildHeadingConeSvg should exist in tracker.html');
   const ctx: Record<string, any> = {};

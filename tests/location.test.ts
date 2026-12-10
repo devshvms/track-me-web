@@ -278,17 +278,28 @@ test('tracker.html includes Smart App Banner, /live/watcher guard, trail polylin
     path.resolve(__dirname, '../public/tracker.html'),
     'utf8',
   );
+  const trackerCss = fs.readFileSync(
+    path.resolve(__dirname, '../public/css/tracker.css'),
+    'utf8',
+  );
+  const trackerUiJs = fs.readFileSync(
+    path.resolve(__dirname, '../public/js/tracker-ui.js'),
+    'utf8',
+  );
+  const trackerSource = `${trackerHtml}\n${trackerCss}\n${trackerUiJs}`;
+  assert.ok(trackerHtml.includes('<link rel="stylesheet" href="/css/tracker.css"'));
+  assert.ok(trackerHtml.includes('<script src="/js/tracker-ui.js"></script>'));
   assert.ok(trackerHtml.includes('id="smartAppBanner"'));
   assert.ok(trackerHtml.includes('id="openAppBtn"'));
-  assert.ok(trackerHtml.includes("const isWatcherInvite = sessionId === 'watcher';"));
-  assert.ok(trackerHtml.includes('Array.isArray(pt)'));
-  assert.ok(trackerHtml.includes('trailCasing'));
-  assert.ok(trackerHtml.includes('trailLine'));
-  assert.ok(trackerHtml.includes('heading-cone-wrap'));
-  assert.ok(trackerHtml.includes('start-pin'));
-  assert.ok(trackerHtml.includes('nameBadge.textContent = username'));
-  assert.ok(trackerHtml.includes("statusEl.innerText = 'Connecting...';"));
-  assert.ok(trackerHtml.includes('stopPollingTimers()'));
+  assert.ok(trackerSource.includes("const isWatcherInvite = sessionId === 'watcher';"));
+  assert.ok(trackerSource.includes('Array.isArray(pt)'));
+  assert.ok(trackerSource.includes('trailCasing'));
+  assert.ok(trackerSource.includes('trailLine'));
+  assert.ok(trackerSource.includes('heading-cone-wrap'));
+  assert.ok(trackerSource.includes('start-pin'));
+  assert.ok(trackerSource.includes('nameBadge.textContent = username'));
+  assert.ok(trackerSource.includes("statusEl.innerText = 'Connecting...';"));
+  assert.ok(trackerSource.includes('stopPollingTimers()'));
 });
 
 test('deriveSessionTtlSeconds correctly calculates remaining seconds from ISO8601 expiresAt', () => {
