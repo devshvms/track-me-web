@@ -1,10 +1,12 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ErrorReply, MultiErrorReply } from 'redis';
 import locationHandler, {
   VIEWER_VISIBLE_FIELDS,
   deriveSessionTtlSeconds,
   getSessionCacheControl,
+  resolveViewerPresence,
 } from '../api/track/[sessionId]/location';
 import pingHandler from '../api/track/[sessionId]/ping';
 import { getRedisClient } from '../lib/redis';
@@ -935,6 +937,125 @@ test('locationHandler suppresses zig-zag path points and freezes coordinates whi
   await redis.del(`session:${sessionId}`);
 });
 
+
+/**
+ * Runs one owner POST with the session's Redis transaction replaced by `exec`, which receives the
+ * real pipeline so a test can persist the session and then fail or corrupt only the viewer count.
+ */
+async function postWithExec(
+  sessionId: string,
+  exec: (runReal: () => Promise<any[]>) => Promise<any>,
+) {
+  const redis = await getRedisClient();
+  await redis.set(`session:${sessionId}`, JSON.stringify({
+    sessionId,
+    ownerUid: 'user-owner-123',
+    status: 'active',
+    expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+    path: [],
+  }), { EX: 3600 });
+
+  const originalMulti = redis.multi;
+  const originalConsoleError = console.error;
+  redis.multi = () => {
+    const real = originalMulti.call(redis);
+    const wrapper: any = {
+      set: (...args: any[]) => { real.set(...args); return wrapper; },
+      zCount: (...args: any[]) => { real.zCount(...args); return wrapper; },
+      exec: () => exec(() => real.exec()),
+    };
+    return wrapper;
+  };
+  console.error = () => {};
+
+  const res = fakeResponse();
+  try {
+    await locationHandler({
+      method: 'POST',
+      query: { sessionId },
+      headers: { authorization: 'Bearer valid-owner-token' },
+      body: { lat: 12.9716, lng: 77.5946, batteryLevel: 90 },
+    } as any, res as any);
+  } finally {
+    redis.multi = originalMulti;
+    console.error = originalConsoleError;
+  }
+
+  const stored = JSON.parse((await redis.get(`session:${sessionId}`)) as string);
+  await redis.del(`session:${sessionId}`);
+  return { status: res.captured.statusCode, body: res.captured.body, stored };
+}
+
+test('resolveViewerPresence accepts only finite nonnegative integer counts (TASK-426)', () => {
+  assert.deepStrictEqual(resolveViewerPresence(0, 1000), {
+    activeViewers: 0, presenceKnown: true, presenceObservedAt: 1000,
+  });
+  assert.deepStrictEqual(resolveViewerPresence(3, 1000), {
+    activeViewers: 3, presenceKnown: true, presenceObservedAt: 1000,
+  });
+  for (const bad of [undefined, null, NaN, Infinity, -1, 1.5, '2', {}, new Error('x')]) {
+    assert.deepStrictEqual(
+      resolveViewerPresence(bad, 1000),
+      { activeViewers: 0, presenceKnown: false },
+      `${String(bad)} must be unknown with no observation time`,
+    );
+  }
+});
+
+test('POST location marks a successful zero-viewer count as known (TASK-426)', async () => {
+  const before = Date.now();
+  const { status, body } = await postWithExec('presence-zero', (runReal) => runReal());
+  assert.strictEqual(status, 200);
+  assert.strictEqual(body.activeViewers, 0);
+  assert.strictEqual(body.presenceKnown, true);
+  assert.ok(Number.isInteger(body.presenceObservedAt));
+  assert.ok(body.presenceObservedAt >= before && body.presenceObservedAt <= Date.now());
+});
+
+test('POST location reports unknown presence when only the count fails, and keeps the saved fix (TASK-426)', async () => {
+  const { status, body, stored } = await postWithExec('presence-failed', async (runReal) => {
+    const [setReply] = await runReal();
+    throw new MultiErrorReply([setReply, new ErrorReply('WRONGTYPE')] as any, [1]);
+  });
+  assert.strictEqual(status, 200);
+  assert.deepStrictEqual(body, { success: true, activeViewers: 0, presenceKnown: false });
+  assert.strictEqual(stored.lastLocation.lat, 12.9716);
+});
+
+test('POST location still fails when the session write or the connection fails (TASK-426)', async () => {
+  const writeFailed = await postWithExec('presence-write-failed', async () => {
+    throw new MultiErrorReply([new ErrorReply('OOM'), 0] as any, [0]);
+  });
+  assert.strictEqual(writeFailed.status, 500);
+
+  const dropped = await postWithExec('presence-dropped', async () => {
+    throw new Error('Socket closed unexpectedly');
+  });
+  assert.strictEqual(dropped.status, 500);
+});
+
+test('POST location reports unknown presence for a malformed count (TASK-426)', async () => {
+  for (const malformed of [NaN, -1, '2', null, undefined]) {
+    const { status, body } = await postWithExec('presence-malformed', async (runReal) => {
+      const [setReply] = await runReal();
+      return [setReply, malformed];
+    });
+    assert.strictEqual(status, 200);
+    assert.deepStrictEqual(body, { success: true, activeViewers: 0, presenceKnown: false });
+  }
+});
+
+test('legacy clients reading only success and activeViewers are unaffected (TASK-426)', async () => {
+  const { body } = await postWithExec('presence-legacy', async (runReal) => {
+    const [setReply] = await runReal();
+    return [setReply, 2];
+  });
+  const { success, activeViewers, ...additive } = JSON.parse(JSON.stringify(body));
+  assert.strictEqual(success, true);
+  assert.strictEqual(activeViewers, 2);
+  assert.deepStrictEqual(Object.keys(additive).sort(), ['presenceKnown', 'presenceObservedAt']);
+  assert.ok(!(VIEWER_VISIBLE_FIELDS as readonly string[]).includes('presenceKnown'));
+});
 
 async function main() {
   let passed = 0;

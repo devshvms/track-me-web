@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { MultiErrorReply } from 'redis';
 import { getRedisClient } from '../../../lib/redis';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
 import {
@@ -81,6 +82,27 @@ export function getSessionCacheControl(sessionData: any): string {
     return 's-maxage=300, max-age=60, stale-while-revalidate';
   }
   return 's-maxage=2, stale-while-revalidate';
+}
+
+export interface ViewerPresence {
+  activeViewers: number;
+  presenceKnown: boolean;
+  presenceObservedAt?: number;
+}
+
+/**
+ * Presence wire contract for the POST response (TASK-426).
+ *
+ * `activeViewers` stays numeric for shipped clients, which cannot tell "nobody is watching" from
+ * "the lookup failed": both read 0. `presenceKnown` separates them, and `presenceObservedAt`
+ * (server epoch ms) is sent only with a known count. Clients must treat a missing or false
+ * `presenceKnown` as unknown and keep their configured cadence.
+ */
+export function resolveViewerPresence(rawCount: unknown, observedAtMs: number): ViewerPresence {
+  if (typeof rawCount === 'number' && Number.isInteger(rawCount) && rawCount >= 0) {
+    return { activeViewers: rawCount, presenceKnown: true, presenceObservedAt: observedAtMs };
+  }
+  return { activeViewers: 0, presenceKnown: false };
 }
 
 export default async function handler(
@@ -261,7 +283,7 @@ export default async function handler(
       // in a SINGLE atomic network roundtrip via multi() using read-only zCount(cutoff, upperBound).
       // Ping already prunes expired viewers and sets viewersKey TTL, avoiding redundant Redis
       // write mutations (zRemRangeByScore) on every 5s location push ($0/mo Upstash budget).
-      let activeViewers = 0;
+      let rawViewerCount: unknown;
       const viewersKey = `session:${sessionId}:viewers`;
       const nowMs = Date.now();
       const cutoff = nowMs - STALE_VIEWER_WINDOW_MS;
@@ -277,10 +299,20 @@ export default async function handler(
           multi.set(`session:${sessionId}`, JSON.stringify(sessionData));
         }
         multi.zCount(viewersKey, cutoff, upperBound);
-        const results = await multi.exec();
-        // results[0] = result of set ("OK")
-        // results[1] = result of zCount (active non-stale viewers count)
-        activeViewers = typeof results?.[1] === 'number' ? results[1] : 0;
+        try {
+          const results = await multi.exec();
+          // results[0] = result of set ("OK")
+          // results[1] = result of zCount (active non-stale viewers count)
+          rawViewerCount = results?.[1];
+        } catch (execErr) {
+          // node-redis rejects the whole exec() when any queued command errors, but Redis has still
+          // applied the others. If only the count failed, the location is saved: report presence as
+          // unknown rather than a 500 that makes the client resend. Anything else is a real failure.
+          const onlyCountFailed =
+            execErr instanceof MultiErrorReply && !execErr.errorIndexes.includes(0);
+          if (!onlyCountFailed) throw execErr;
+          console.error('Active viewer count lookup error:', execErr);
+        }
       } else {
         if (remainingTtlSeconds > 0) {
           await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
@@ -290,13 +322,16 @@ export default async function handler(
           await redis.set(`session:${sessionId}`, JSON.stringify(sessionData));
         }
         try {
-          activeViewers = await redis.zCount(viewersKey, cutoff, upperBound);
+          rawViewerCount = await redis.zCount(viewersKey, cutoff, upperBound);
         } catch (viewerErr) {
           console.error('Active viewer count lookup error:', viewerErr);
         }
       }
 
-      return response.status(200).json({ success: true, activeViewers });
+      return response.status(200).json({
+        success: true,
+        ...resolveViewerPresence(rawViewerCount, nowMs),
+      });
     }
 
     return response.status(405).json({ error: 'Method Not Allowed' });
