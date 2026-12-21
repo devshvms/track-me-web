@@ -1,12 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getRedisClient } from '../../../lib/redis';
-import { captureTelemetryEvent } from '../../../lib/posthog';
-import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
-import { deriveSessionTtlSeconds } from './location';
-import { parseTimestampMs } from '../../../lib/track/duration';
-import { absoluteUrl } from '../../../lib/http';
-import { db, messaging } from '../../../lib/firebase';
-import { dispatchTrustedWatcherTripEndedNotifications } from '../../../lib/track/watchers';
+import { getRedisClient } from '../redis';
+import { captureTelemetryEvent } from '../posthog';
+import { AuthError, requireUser, sendAuthError } from '../auth';
+import { deriveSessionTtlSeconds } from './location-handler';
+import { parseTimestampMs } from './duration';
+import { absoluteUrl } from '../http';
+import { db, messaging } from '../firebase';
+import { dispatchTrustedWatcherTripEndedNotifications } from './watchers';
 
 export const MAX_STOP_REASON_LENGTH = 256;
 export const DEFAULT_STOP_REASON = 'The rider has ended this live trip.';
@@ -42,7 +42,7 @@ export function defaultStopReasonForKind(stopKind: StopKind): string {
   return DEFAULT_STOP_REASON;
 }
 
-export default async function handler(
+export async function handleTrackStop(
   request: VercelRequest,
   response: VercelResponse,
 ) {
@@ -188,3 +188,5 @@ export default async function handler(
     return response.status(500).json({ error: 'Internal Server Error' });
   }
 }
+
+export default handleTrackStop;

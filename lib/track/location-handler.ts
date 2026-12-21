@@ -1,12 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getRedisClient } from '../../../lib/redis';
-import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
+import { getRedisClient } from '../redis';
+import { AuthError, requireUser, sendAuthError } from '../auth';
 import {
   appendPathPoint,
   isValidLatLng,
   parseCoordinate,
   STALE_VIEWER_WINDOW_MS,
-} from '../../../lib/track/trail';
+} from './trail';
 
 
 /**
@@ -83,7 +83,7 @@ export function getSessionCacheControl(sessionData: any): string {
   return 's-maxage=2, stale-while-revalidate';
 }
 
-export default async function handler(
+export async function handleTrackLocation(
   request: VercelRequest,
   response: VercelResponse,
 ) {
@@ -307,3 +307,5 @@ export default async function handler(
     return response.status(500).json({ error: 'Internal Server Error' });
   }
 }
+
+export default handleTrackLocation;

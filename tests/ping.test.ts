@@ -3,8 +3,8 @@ import pingHandler, {
   MAX_CONCURRENT_VIEWERS,
   STALE_VIEWER_WINDOW_MS,
   MAX_VIEWER_ID_LENGTH,
-} from '../api/track/[sessionId]/ping';
-import stopHandler from '../api/track/[sessionId]/stop';
+} from '../lib/track/ping-handler';
+import stopHandler from '../lib/track/stop-handler';
 import { getRedisClient } from '../lib/redis';
 import { auth } from '../lib/firebase';
 
