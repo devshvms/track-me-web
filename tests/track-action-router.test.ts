@@ -110,6 +110,34 @@ test('trackActionHandler dispatches location, ping, stop, and returns 404 on unk
   }
 });
 
+test('unknown action log never leaks session link or query values', async () => {
+  const originalError = console.error;
+  const logged: string[] = [];
+  console.error = (...args: unknown[]) => {
+    logged.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+  };
+  try {
+    const res = fakeResponse();
+    await trackActionHandler(
+      {
+        method: 'GET',
+        url: '/api/track/secret-session-link-123/bogus?token=super-secret-query',
+        query: { sessionId: 'secret-session-link-123', action: 'bogus', token: 'super-secret-query' },
+      } as any,
+      res as any,
+    );
+    assert.strictEqual(res.captured.statusCode, 404);
+    assert.deepStrictEqual(res.captured.body, { error: 'Not Found' });
+    const joined = logged.join('\n');
+    assert.ok(!joined.includes('secret-session-link-123'), `Session id leaked into logs: ${joined}`);
+    assert.ok(!joined.includes('super-secret-query'), `Query value leaked into logs: ${joined}`);
+    assert.strictEqual(logged.length, 1);
+    assert.strictEqual(logged[0], 'Unmatched track session action route');
+  } finally {
+    console.error = originalError;
+  }
+});
+
 test('re-exports VIEWER_VISIBLE_FIELDS and keeps Vercel Hobby API count at 7 <= 12', () => {
   const fields = [...VIEWER_VISIBLE_FIELDS] as string[];
   assert.ok(fields.includes('path'));

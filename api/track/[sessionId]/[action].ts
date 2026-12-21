@@ -50,10 +50,7 @@ export default async function handler(
     case 'stop':
       return handleTrackStop(request, response);
     default:
-      console.error('Unmatched track session action route', {
-        url: request.url,
-        query: request.query,
-      });
+      console.error('Unmatched track session action route');
       return response.status(404).json({ error: 'Not Found' });
   }
 }
