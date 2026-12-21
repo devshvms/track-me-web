@@ -15,6 +15,18 @@ function test(name: string, fn: () => void | Promise<void>) {
   tests.push({ name, fn });
 }
 
+test('Viewer wait requires a post-arrival GPS fix and counts the 90 s deadline', () => {
+  const open = 1_700_000_000_000;
+  const bucket = TrackCore.firstViewerWaitBucket;
+  assert.strictEqual(bucket(open, 5000, undefined), null);
+  assert.strictEqual(bucket(open, 5000, open), null);
+  assert.strictEqual(bucket(open, 5000, open + 5001), null);
+  assert.strictEqual(bucket(open, 5000, open + 1), 'le_5s');
+  assert.strictEqual(bucket(open, 30001, open + 1), 'le_60s');
+  assert.strictEqual(bucket(open, 90000, open + 1), 'le_90s');
+  assert.strictEqual(bucket(open, 90001, open - 1), 'over_90s');
+});
+
 function extractInlineTrackerScript(html: string): string {
   const scripts = Array.from(html.matchAll(/<script(?:\s+src="([^"]+)")?[^>]*>([\s\S]*?)<\/script>/gi));
   const inline = scripts.find((m) => !m[1] && m[2].includes('parsedLivePath'));
@@ -175,6 +187,30 @@ function runTrackerInSandbox(options: {
   vm.runInNewContext(scriptSrc, sandbox);
   return { elements, telemetryEvents, sandbox };
 }
+
+test('Viewer wait sends only one anonymous bucket and ignores paused anchors', () => {
+  const open = 1_700_000_000_000;
+  const viewer = () => {
+    const page = runTrackerInSandbox({ pathname: '/live/ride_test', search: '' });
+    page.sandbox.performance = { timeOrigin: open, now: () => 15_000 };
+    page.telemetryEvents.length = 0;
+    return page;
+  };
+  const page = viewer();
+  page.sandbox.observeViewerFix({ sampledAtMs: open - 1 }, false);
+  assert.strictEqual(page.telemetryEvents.length, 0);
+  page.sandbox.observeViewerFix({ sampledAtMs: open + 1 }, false);
+  page.sandbox.observeViewerFix({ sampledAtMs: open + 2 }, false);
+  assert.strictEqual(page.telemetryEvents.length, 1);
+  assert.deepStrictEqual(JSON.parse(page.telemetryEvents[0].init.body), {
+    event: 'live_share_first_viewer_wait', properties: { wait_bucket: 'le_15s' },
+  });
+
+  const paused = viewer();
+  paused.sandbox.observeViewerFix({ sampledAtMs: open + 1 }, true);
+  paused.sandbox.observeViewerFix({ sampledAtMs: open + 2 }, false);
+  assert.strictEqual(paused.telemetryEvents.length, 0);
+});
 
 test('tracker.html loads /js/tracker-core.js and eliminates duplicate math/throttle definitions (M-2)', () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');

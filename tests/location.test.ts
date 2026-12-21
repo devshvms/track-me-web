@@ -600,6 +600,7 @@ test('POST location pipelines session set, prune, and active viewers lookup into
 
   // Add 2 active viewers and 1 stale viewer (> 40s ago)
   const now = Date.now();
+  const sampledAtMs = now + 4_000;
   await redis.zAdd(viewersKey, [
     { score: now, value: 'viewer-active-1' },
     { score: now - 5000, value: 'viewer-active-2' },
@@ -615,6 +616,7 @@ test('POST location pipelines session set, prune, and active viewers lookup into
       lat: 12.9716,
       lng: 77.5946,
       batteryLevel: 90,
+      sampledAtMs,
       powerSaveMode: false,
     },
   } as any, res as any);
@@ -629,6 +631,7 @@ test('POST location pipelines session set, prune, and active viewers lookup into
   assert.ok(sessionStr !== null);
   const parsed = JSON.parse(sessionStr);
   assert.strictEqual(parsed.lastLocation.lat, 12.9716);
+  assert.strictEqual(parsed.lastLocation.sampledAtMs, sampledAtMs);
 
   await redis.del(`session:${sessionId}`);
   await redis.del(viewersKey);
