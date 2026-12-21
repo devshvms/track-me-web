@@ -255,7 +255,7 @@ export default async function handler(
           // be the upload time, including keepalives that repeat an old position.
           const sampledAtMs = request.body?.sampledAtMs;
           sessionData.lastLocation = {
-            ...(Number.isSafeInteger(sampledAtMs) && sampledAtMs > 0 && sampledAtMs <= Date.now()
+            ...(Number.isSafeInteger(sampledAtMs) && sampledAtMs > 0 && sampledAtMs <= Date.now() + 5_000
               ? { sampledAtMs } : {}),
             lat: numLat,
             lng: numLng,

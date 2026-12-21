@@ -29,6 +29,8 @@
 
   // One result per page open. Use monotonic elapsed time for latency. Only an
   // actual post-open fix can end the wait, never a cached location or heartbeat.
+  // Arrival and fix timestamps use different device clocks. The comparison is
+  // conservative and can omit valid fixes under skew. Use locked-device tests for p95.
   function firstViewerWaitBucket(openedAt, elapsedMs, sampledAtMs) {
     if (elapsedMs > 90000) return 'over_90s';
     if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= openedAt ||
