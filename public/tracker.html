@@ -1139,6 +1139,41 @@
             sessionStorage.setItem('viewerId', viewerId);
         }
 
+        // Measure once per visible viewer arrival. Cached rehydration, pause anchors,
+        // ended shares and old clients without sample times cannot prove freshness.
+        let waitComplete = Boolean(document.hidden);
+        let waitTimer;
+        function finishFirstViewerWait(bucket) {
+            if (waitComplete) return;
+            waitComplete = true;
+            clearTimeout(waitTimer);
+            if (!bucket) return;
+            fetch('/api/telemetry/event', {
+                method: 'POST', keepalive: true, referrerPolicy: 'no-referrer',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    event: 'live_share_first_viewer_wait',
+                    properties: { wait_bucket: bucket },
+                }),
+            }).catch(() => {});
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) finishFirstViewerWait(null);
+        });
+
+        function observeViewerFix(location, inactive) {
+            if (waitComplete) return;
+            if (inactive) return finishFirstViewerWait(null);
+            const sampledAt = location?.sampledAtMs;
+            if (!Number.isSafeInteger(sampledAt)) return;
+            const elapsed = performance.now();
+            const bucket = TrackCore.firstViewerWaitBucket(performance.timeOrigin, elapsed, sampledAt);
+            if (bucket) return finishFirstViewerWait(bucket);
+            if (waitTimer === undefined) {
+                waitTimer = setTimeout(() => finishFirstViewerWait('over_90s'), 90001 - elapsed);
+            }
+        }
+
         // Telemetry helper (keepalive=true survives app-switch / store redirects)
         function emitTelemetry(event, properties) {
             fetch('/api/telemetry/event', {
@@ -1895,6 +1930,7 @@
                         consecutivePingErrors = 0;
                     } else {
                         if (response.status === 404) {
+                            finishFirstViewerWait(null);
                             terminalPingState = true;
                             isTripEnded = true;
                             document.getElementById('statusText').innerText = 'Session Expired';
@@ -2352,6 +2388,7 @@
                             }
                         }
 
+                        observeViewerFix(data.lastLocation, isStopped || isRiderPaused);
                         if (isFirstLoad) {
                             isFirstLoad = false;
                             revealGetApp(isStopped);
@@ -2557,6 +2594,7 @@
                         document.getElementById('userNameText').innerText = `${username}'s Live Location`;
                         renderTelemetryDetails(data);
                     } else if (isStopped) {
+                        finishFirstViewerWait(null);
                         const concludedState = TrackCore.resolveConcludedSessionState(data);
                         const dest = typeof data.destination === 'string' ? data.destination.trim() : '';
                         const destinationBadge = document.getElementById('destinationBadge');

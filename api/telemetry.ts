@@ -149,6 +149,17 @@ async function handleEvent(request: VercelRequest, response: VercelResponse) {
       return response.status(400).json({ error: 'Missing or invalid event name' });
     }
 
+    if (event === 'live_share_first_viewer_wait') {
+      const bucket = properties?.wait_bucket;
+      if (!['le_5s', 'le_15s', 'le_30s', 'le_60s', 'le_90s', 'over_90s'].includes(bucket)) {
+        return response.status(400).json({ error: 'Invalid wait bucket' });
+      }
+      await captureTelemetryEvent('anonymous_visitor', event, {
+        wait_bucket: bucket, $process_person_profile: false, $geoip_disable: true,
+      });
+      return response.status(200).json({ success: true });
+    }
+
     const country = (request.headers['x-vercel-ip-country'] as string) || 'unknown';
     const enrichedProperties = {
       ...properties,

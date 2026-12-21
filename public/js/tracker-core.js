@@ -27,6 +27,19 @@
     desktop: 'https://trackme.shvms.in/get?utm_source=live_share_smart_banner',
   };
 
+  // One result per page open. Use monotonic elapsed time for latency. Only an
+  // actual post-open fix can end the wait, never a cached location or heartbeat.
+  function firstViewerWaitBucket(openedAt, elapsedMs, sampledAtMs) {
+    if (elapsedMs > 90000) return 'over_90s';
+    if (!Number.isSafeInteger(sampledAtMs) || sampledAtMs <= openedAt ||
+        sampledAtMs > openedAt + elapsedMs) return null;
+    if (elapsedMs <= 5000) return 'le_5s';
+    if (elapsedMs <= 15000) return 'le_15s';
+    if (elapsedMs <= 30000) return 'le_30s';
+    if (elapsedMs <= 60000) return 'le_60s';
+    return 'le_90s';
+  }
+
   function resolveInitialUnits(queryParam, storedPreference, navigatorLanguages) {
     if (queryParam) {
       const q = String(queryParam).trim().toLowerCase();
@@ -816,6 +829,7 @@
     resolveConcludedSessionState,
     buildViewerForwardSharePayload,
     evaluateLivePauseState,
+    firstViewerWaitBucket,
     VIEWER_PING_BASE_MS,
     VIEWER_PING_THROTTLED_MS,
     VIEWER_PING_MAX_BACKOFF_MS,

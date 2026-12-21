@@ -251,7 +251,12 @@ export default async function handler(
             timestamp: timestamp || new Date().toISOString(),
           };
         } else {
+          // Only an accepted GPS fix carries its sample time. Legacy "timestamp" can
+          // be the upload time, including keepalives that repeat an old position.
+          const sampledAtMs = request.body?.sampledAtMs;
           sessionData.lastLocation = {
+            ...(Number.isSafeInteger(sampledAtMs) && sampledAtMs > 0 && sampledAtMs <= Date.now()
+              ? { sampledAtMs } : {}),
             lat: numLat,
             lng: numLng,
             batteryLevel,
