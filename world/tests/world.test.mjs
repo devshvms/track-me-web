@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { evaluateProgress, computeCrossings, computeCairnMinutes } from '../src/progress.js';
 import { createTrailSystem } from '../src/trail.js';
 import { createCameraSystem } from '../src/camera.js';
+import { buildSeaGeometry } from '../src/terrain.js';
+import { coastZ } from '../src/math.js';
 import {
   validateInitArgs,
   validateProgressArgs,
@@ -171,4 +173,18 @@ test('camera setPreset(..., true) unwraps object progressFn().minutes instead of
   const marina = trail.pointAt(trail.alongForMinutes(0));
   assert.ok(Math.abs(camSys.cam.target.x - marina.x) < 120, `expected target near marina x=${marina.x}, got ${camSys.cam.target.x}`);
   assert.ok(Math.abs(camSys.cam.target.z - marina.z) < 120, `expected target near marina z=${marina.z}, got ${camSys.cam.target.z}`);
+});
+
+test('buildSeaGeometry has no vertices north of coastZ(x) - 15 and faces +Y', () => {
+  const geo = buildSeaGeometry();
+  const pos = geo.attributes.position.array;
+  const nor = geo.attributes.normal.array;
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i];
+    const y = pos[i + 1];
+    const z = pos[i + 2];
+    assert.equal(y, 0);
+    assert.ok(z >= coastZ(x) - 15 - 1e-4, `sea vertex (${x}, ${z}) extends north of coastZ-15`);
+    assert.ok(nor[i + 1] > 0.999, `expected +Y normal, got ${nor[i + 1]}`);
+  }
 });
