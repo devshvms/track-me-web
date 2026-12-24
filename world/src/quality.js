@@ -17,6 +17,7 @@ export function createQualityController({
   onContextRestored,
   renderFrame,
   hasActiveMotion,
+  canRender = () => true,
 }) {
   let qualityMode = 'auto';
   let currentTier = isTouch ? 'medium' : 'high';
@@ -95,7 +96,7 @@ export function createQualityController({
 
   function tick(now) {
     rafId = null;
-    if (paused || contextIsLost) return;
+    if (paused || contextIsLost || !canRender()) return;
     if (typeof document !== 'undefined' && document.hidden) return;
 
     const elapsed = now - lastRenderAt;
@@ -135,7 +136,7 @@ export function createQualityController({
   }
 
   function requestRender(activeMs = 0) {
-    if (paused || contextIsLost) return;
+    if (paused || contextIsLost || !canRender()) return;
     const now = performance.now();
     if (!reduceMotion && activeMs > 0) {
       activeUntil = Math.max(activeUntil, now + activeMs);
@@ -146,7 +147,7 @@ export function createQualityController({
   }
 
   function renderImmediately() {
-    if (paused || contextIsLost) return;
+    if (paused || contextIsLost || !canRender()) return;
     lastRenderAt = performance.now();
     renderFrame(0);
   }

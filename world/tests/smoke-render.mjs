@@ -209,6 +209,31 @@ async function runSmokeTest() {
 
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/world.html` });
 
+    // Wait for window.TrackMeWorld bridge to attach
+    let hasBridge = false;
+    for (let i = 0; i < 40; i++) {
+      hasBridge = await cdp.eval('Boolean(window.TrackMeWorld)');
+      if (hasBridge) break;
+      await sleep(100);
+    }
+    assert.ok(hasBridge, 'Expected window.TrackMeWorld to be registered after load');
+
+    // Verify no frame renders and no 'ready' fires before host TrackMeWorld.init() (§3 gate)
+    await sleep(300);
+    const preInitMsgs = await cdp.eval('window.__hostMessages');
+    const preInitInfo = await cdp.eval('window.__TrackMeWorldDebug.getRenderInfo()');
+    assert.equal(preInitMsgs.length, 0, `Expected 0 host messages before init(), got ${JSON.stringify(preInitMsgs)}`);
+    assert.equal(preInitInfo.calls, 0, `Expected 0 draw calls before init(), got ${preInitInfo.calls}`);
+
+    // Configure deterministic mid-journey daytime state, then wait for 'ready'
+    await cdp.eval(`(() => {
+      window.TrackMeWorld.init({ quality: 'high', reduceMotion: true, lang: 'hi', strings: {} });
+      window.TrackMeWorld.setSeason({ country: 'IN', month: 9 });
+      window.TrackMeWorld.setTime({ hour: 15.5 });
+      window.TrackMeWorld.setProgress({ minutes: 1400 });
+      window.TrackMeWorld.setPeers([{ minutes: 350 }, { minutes: 2200 }]);
+    })()`);
+
     // Wait up to 8s for 'ready' host message
     let readyMsg = null;
     for (let i = 0; i < 40; i++) {
@@ -227,15 +252,6 @@ async function runSmokeTest() {
       `Array.from(document.body.children).filter((el) => el.tagName !== 'SCRIPT' && el.id !== 'world-canvas').length`
     );
     assert.equal(nonCanvasChildren, 0, 'Expected zero HUD DOM nodes besides #world-canvas');
-
-    // Configure deterministic mid-journey daytime state, then verify draw calls & tris in all 4 presets
-    await cdp.eval(`(() => {
-      window.TrackMeWorld.init({ quality: 'high', reduceMotion: true, lang: 'en', strings: {} });
-      window.TrackMeWorld.setSeason({ country: 'IN', month: 9 });
-      window.TrackMeWorld.setTime({ hour: 15.5 });
-      window.TrackMeWorld.setProgress({ minutes: 1400 });
-      window.TrackMeWorld.setPeers([{ minutes: 350 }, { minutes: 2200 }]);
-    })()`);
 
     const presetStats = {};
     for (const preset of ['home', 'bird', 'world', 'summit']) {

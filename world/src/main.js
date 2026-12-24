@@ -20,9 +20,11 @@ function bootWorld() {
     return;
   }
 
+  const isTouch =
+    (typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches) ||
+    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
   let renderer;
   try {
-    const isTouch = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
     renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: !isTouch,
@@ -44,7 +46,7 @@ function bootWorld() {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42, 1, 1, 12000);
-  const isTouch = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
+  let hostInitialized = false;
 
   const now = new Date();
   const S = {
@@ -178,6 +180,7 @@ function bootWorld() {
       postHostMessage({ type: 'contextRestored' });
     },
     renderFrame,
+    canRender: () => hostInitialized,
     hasActiveMotion: () =>
       Boolean(anim) ||
       !cameraSystem.isSettled() ||
@@ -188,6 +191,7 @@ function bootWorld() {
 
   const runtime = {
     init(opts) {
+      hostInitialized = true;
       if (opts.data) S.data = opts.data;
       S.lang = opts.lang;
       S.strings = opts.strings;
@@ -198,7 +202,7 @@ function bootWorld() {
       applySeasonAndTime();
       flagsSystem.applyProgress(S.dispMin, S.glowFrom);
       cameraSystem.setPreset('home', true);
-      qualityCtrl.renderImmediately();
+      qualityCtrl.requestRender(S.reduceMotion ? 0 : 1200);
     },
     updateInit(opts) {
       S.lang = opts.lang;
@@ -301,9 +305,13 @@ function bootWorld() {
     renderNow: () => qualityCtrl.renderImmediately(),
   };
 
-  // Initial default boot so the canvas is immediately alive even before explicit host init(),
-  // while remaining idempotent when host calls TrackMeWorld.init(...)
-  bridge.init({ quality: 'auto', reduceMotion: false, lang: 'en', strings: {} });
+  // Wait strictly for host TrackMeWorld.init(...) before rendering or emitting `ready` (§3),
+  // allowing standalone browser preview only with #demo or ?autostart=1.
+  const hash = typeof window !== 'undefined' ? window.location.hash : '';
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+  if (hash === '#demo' || /(?:^\?|&)autostart=1(?:&|$)/.test(search)) {
+    bridge.init({ quality: 'auto', reduceMotion: false, lang: 'en', strings: {} });
+  }
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
