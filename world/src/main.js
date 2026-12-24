@@ -214,7 +214,12 @@ function bootWorld() {
       qualityCtrl.requestRender(S.reduceMotion ? 0 : 600);
     },
     setProgress({ minutes, glowFromMinutes }) {
-      anim = null;
+      if (anim) {
+        const skippedFrom = anim.from;
+        anim = null;
+        const crossed = computeCrossings(S.data, skippedFrom, minutes);
+        if (crossed.length > 0) postHostMessage({ type: 'crossed', ids: crossed });
+      }
       S.minutes = S.dispMin = minutes;
       S.glowFrom = glowFromMinutes;
       flagsSystem.applyProgress(S.dispMin, S.glowFrom);

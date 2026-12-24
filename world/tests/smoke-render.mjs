@@ -159,7 +159,7 @@ class CDPClient {
 async function runSmokeTest() {
   assert.ok(
     fs.existsSync(CHROME_PATH),
-    `Chrome binary not found at ${CHROME_PATH}; set CHROME_PATH to run WebGL smoke test.`
+    `Google Chrome is required for the WebGL gate (not found at ${CHROME_PATH}; set CHROME_PATH to override).`
   );
   assert.ok(
     fs.existsSync(path.join(distDir, 'world.html')) &&
@@ -322,7 +322,21 @@ async function runSmokeTest() {
     );
     assert.deepEqual(crossedMsg, { type: 'crossed', ids: ['lighthouse'] });
 
-    // Verify WebGL context-loss & restore
+    // Verify skipping an active replayTrip via setProgress({ minutes: to }) emits crossed
+    await cdp.eval(`(() => {
+      window.TrackMeWorld.init({ quality: 'high', reduceMotion: false });
+      window.__hostMessages.length = 0;
+      window.TrackMeWorld.replayTrip({ fromMinutes: 0, toMinutes: 15 });
+      window.TrackMeWorld.setProgress({ minutes: 15 });
+      window.__TrackMeWorldDebug.renderNow();
+    })()`);
+    const skippedCrossed = await cdp.eval(
+      `window.__hostMessages.filter((m) => m.type === 'crossed')`
+    );
+    assert.deepEqual(skippedCrossed, [{ type: 'crossed', ids: ['lighthouse'] }]);
+
+    // Restore reduceMotion: true and verify WebGL context-loss & restore
+    await cdp.eval(`window.TrackMeWorld.init({ quality: 'high', reduceMotion: true })`);
     const loseSupported = await cdp.eval(`(() => {
       const c = document.getElementById('world-canvas');
       const gl = c.getContext('webgl2') || c.getContext('webgl');

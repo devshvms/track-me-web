@@ -1,4 +1,6 @@
 // SCOPE_1.9.8 §4 Host <-> World Bridge + Argument Validation
+// Note: to skip an in-flight replayTrip({ fromMinutes, toMinutes }), hosts call
+// TrackMeWorld.setProgress({ minutes: toMinutes }), which cancels the animation and emits `crossed`.
 
 export const VALID_QUALITIES = new Set(['auto', 'low', 'medium', 'high']);
 export const VALID_PRESETS = new Set(['home', 'bird', 'world', 'summit']);

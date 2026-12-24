@@ -51,7 +51,6 @@
     "firebase-admin": "13.5.0",
     "posthog-node": "^6.5.2",
     "redis": "^6.0.1",
-    "three": "0.158.0",
     "uuid": "^14.0.1"
   },
   "devDependencies": {
@@ -60,7 +59,8 @@
     "@types/node": "^26.0.1",
     "@types/uuid": "^10.0.0",
     "@vercel/node": "^5.8.22",
-    "esbuild": "0.24.2",
+    "esbuild": "0.27.0",
+    "three": "0.158.0",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
   }

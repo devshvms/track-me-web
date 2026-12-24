@@ -51,7 +51,8 @@ export function createCameraSystem(canvas, camera, trailSystem, progressFn, call
       cam.dist = cam.td;
       cam.yaw = cam.ty;
       if (!cam.follow) cam.target.copy(cam.tt);
-      update(1, progressFn());
+      const currentProg = progressFn();
+      update(1, typeof currentProg === 'number' ? currentProg : (currentProg?.minutes ?? 0));
     }
     callbacks.onActivity?.(1500);
   }
