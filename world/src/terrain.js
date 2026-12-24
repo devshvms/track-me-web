@@ -172,6 +172,7 @@ export function createTerrainSystem(scene, isLowPower = false) {
         return 262.0 + 22.0 * sin(x * 0.0055) + 10.0 * sin(x * 0.019 + 1.3) + 26.0 * exp(-pow((x - 285.0) / 70.0, 2.0));
       }
       void main() {
+        if (uFlat < 0.5 && vW.z < coastZ(vW.x) - 15.0) discard;
         vec3 n = normalize(vec3(
           sin(vW.x * 0.05 + uTime * 0.8) * 0.05 + sin((vW.x + vW.z) * 0.11 - uTime * 1.3) * 0.03,
           1.0,

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { evaluateProgress, computeCrossings, computeCairnMinutes } from '../src/progress.js';
 import { createTrailSystem } from '../src/trail.js';
+import { createCameraSystem } from '../src/camera.js';
 import {
   validateInitArgs,
   validateProgressArgs,
@@ -157,4 +158,17 @@ test('createWorldBridge handles idempotent init and forwards host calls', async 
   assert.equal(calls[1][1].reduceMotion, true);
   assert.equal(png, 'data:image/png;base64,640x360');
   assert.equal(calls.length, 10);
+});
+
+test('camera setPreset(..., true) unwraps object progressFn().minutes instead of passing object to alongForMinutes', () => {
+  const trail = createTrailSystem(null, checkpointsData);
+  const fakeCamera = {
+    position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+    lookAt() {},
+  };
+  const camSys = createCameraSystem(null, fakeCamera, trail, (m = 0) => ({ minutes: m, nextIndex: 1 }));
+  camSys.setPreset('home', true);
+  const marina = trail.pointAt(trail.alongForMinutes(0));
+  assert.ok(Math.abs(camSys.cam.target.x - marina.x) < 120, `expected target near marina x=${marina.x}, got ${camSys.cam.target.x}`);
+  assert.ok(Math.abs(camSys.cam.target.z - marina.z) < 120, `expected target near marina z=${marina.z}, got ${camSys.cam.target.z}`);
 });
