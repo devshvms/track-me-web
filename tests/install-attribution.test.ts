@@ -189,20 +189,26 @@ async function runTests() {
   // Integration Test 5: Cross-file consistency of store attribution links & privacy across tracker.html, group.html, index.html
   {
     const trackerHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/tracker.html'), 'utf-8');
+    const trackerUiJs = fs.readFileSync(path.join(ROOT_DIR, 'public/js/tracker-ui.js'), 'utf-8');
+    const trackerSource = `${trackerHtml}\n${trackerUiJs}`;
     const groupHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/group.html'), 'utf-8');
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf-8');
 
     // Tracker HTML checks
     assert.ok(
-      trackerHtml.includes('referrer=utm_source%3Dlive_share_viewer%26utm_medium%3Dweb%26utm_campaign%3Dlive_tracker'),
+      trackerHtml.includes('<script src="/js/tracker-ui.js"></script>'),
+      'tracker.html must load /js/tracker-ui.js'
+    );
+    assert.ok(
+      trackerSource.includes('referrer=utm_source%3Dlive_share_viewer%26utm_medium%3Dweb%26utm_campaign%3Dlive_tracker'),
       'tracker.html must include encoded Play Store referrer'
     );
     assert.ok(
-      trackerHtml.includes('https://apps.apple.com/app/id6800161248?pt=128001612&ct=live_share_viewer&mt=8'),
+      trackerSource.includes('https://apps.apple.com/app/id6800161248?pt=128001612&ct=live_share_viewer&mt=8'),
       'tracker.html must include App Store campaign link with pt=128001612'
     );
     assert.ok(
-      !trackerHtml.includes('properties: { sessionId, username, viewerId'),
+      !trackerSource.includes('properties: { sessionId, username, viewerId'),
       'tracker.html must not leak username PII in live_share_location_rendered telemetry'
     );
 
@@ -259,7 +265,7 @@ async function runTests() {
       'TASK-374: style.css must style visible sticky mobile CTA bar and hide inactive bar from focus'
     );
     assert.ok(
-      trackerHtml.includes('TrackCore.buildViewerGetAppCopy'),
+      trackerSource.includes('TrackCore.buildViewerGetAppCopy'),
       'TASK-374: tracker.html must personalize #getAppCopy via TrackCore.buildViewerGetAppCopy'
     );
     assert.ok(
