@@ -250,8 +250,8 @@ async function runTests() {
       'TASK-374: syncStickyMobileCta must toggle link tabindex as fallback for browsers without inert'
     );
     assert.ok(
-      indexHtml.includes("ctaObserver.observe(releasesSection)"),
-      'TASK-374: ctaObserver must observe #releases to hide sticky bar when releases enters view'
+      indexHtml.includes("ctaObserver.observe(getAppSection)"),
+      'TASK-374: ctaObserver must observe #get-app to hide sticky bar when bottom CTA enters view'
     );
     const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'public/style.css'), 'utf-8');
     assert.ok(
