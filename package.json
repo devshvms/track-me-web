@@ -5,10 +5,12 @@
   "main": "index.js",
   "scripts": {
     "build": "node scripts/write-firebase-config.js && node scripts/write-posthog-config.js",
+    "build:world": "node world/build.mjs",
     "test": "npm run check:theme && npm run check:landing && npm run check:group-page && npm run test:unit",
     "check:theme": "node scripts/check-theme-contrast.js",
     "check:landing": "node scripts/check-landing-structure.js",
-    "test:unit": "npm run test:waitlist && npm run test:notify && npm run test:operator-broadcast && npm run test:admin-config && npm run test:posthog-state && npm run test:location && npm run test:start && npm run test:stop && npm run test:ping && npm run test:duration && npm run test:backoff && npm run test:deeplink && npm run test:network && npm run test:group-crypto && npm run test:redis-strict && npm run test:group-model && npm run test:group-cadence && npm run test:group-scripts && npm run test:group-status-vectors && npm run test:group-crypto-web && npm run test:attribution && npm run test:units && npm run test:metadata && npm run test:throttling && npm run test:tracker-parity && npm run test:rate-limit",
+    "test:unit": "npm run test:waitlist && npm run test:notify && npm run test:operator-broadcast && npm run test:admin-config && npm run test:posthog-state && npm run test:location && npm run test:start && npm run test:stop && npm run test:ping && npm run test:duration && npm run test:backoff && npm run test:deeplink && npm run test:network && npm run test:group-crypto && npm run test:redis-strict && npm run test:group-model && npm run test:group-cadence && npm run test:group-scripts && npm run test:group-status-vectors && npm run test:group-crypto-web && npm run test:attribution && npm run test:units && npm run test:metadata && npm run test:throttling && npm run test:tracker-parity && npm run test:rate-limit && npm run test:world",
+    "test:world": "node --test world/tests/world.test.mjs && node world/tests/smoke-render.mjs",
     "test:rate-limit": "ts-node --project tests/tsconfig.json tests/rate-limit.test.ts",
     "test:tracker-parity": "ts-node --project tests/tsconfig.json tests/tracker-parity.test.ts",
     "test:start": "ts-node --project tests/tsconfig.json tests/start.test.ts",
@@ -49,6 +51,7 @@
     "firebase-admin": "13.5.0",
     "posthog-node": "^6.5.2",
     "redis": "^6.0.1",
+    "three": "0.158.0",
     "uuid": "^14.0.1"
   },
   "devDependencies": {
@@ -57,6 +60,7 @@
     "@types/node": "^26.0.1",
     "@types/uuid": "^10.0.0",
     "@vercel/node": "^5.8.22",
+    "esbuild": "0.24.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
   }
