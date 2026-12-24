@@ -88,6 +88,34 @@ export function forestAt(x, z, h, snowline) {
   return clamp01(val) * (1 - desertMask(x, z)) * (1 - cityMask(x, z)) * ss(coastZ(x) - 30, coastZ(x) - 55, z);
 }
 
+export function buildSeaGeometry(nx = 128, xMin = -4000, xMax = 4000, zMax = 3800) {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(nx * 2 * 3);
+  const idx = [];
+  for (let i = 0; i < nx; i++) {
+    const x = lerp(xMin, xMax, i / (nx - 1));
+    const zNorth = coastZ(x) - 15;
+    const k = i * 6;
+    pos[k] = x;
+    pos[k + 1] = 0;
+    pos[k + 2] = zNorth;
+    pos[k + 3] = x;
+    pos[k + 4] = 0;
+    pos[k + 5] = zMax;
+  }
+  for (let i = 0; i < nx - 1; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    idx.push(a, b, c, c, b, d);
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 export function createTerrainSystem(scene, isLowPower = false) {
@@ -169,23 +197,28 @@ export function createTerrainSystem(scene, isLowPower = false) {
       uniform vec3 uDeep, uShallow, uSky, uSun, uSunC;
       varying vec3 vW;
       float coastZ(float x) {
-        return 262.0 + 22.0 * sin(x * 0.0055) + 10.0 * sin(x * 0.019 + 1.3) + 26.0 * exp(-pow((x - 285.0) / 70.0, 2.0));
+        float dx = (x - 285.0) / 70.0;
+        return 262.0 + 22.0 * sin(x * 0.0055) + 10.0 * sin(x * 0.019 + 1.3) + 26.0 * exp(-dx * dx);
       }
       void main() {
         if (uFlat < 0.5 && vW.z < coastZ(vW.x) - 15.0) discard;
+        float camDist = length(cameraPosition - vW);
+        float waveAtten = 1.0 - smoothstep(450.0, 2000.0, camDist);
         vec3 n = normalize(vec3(
-          sin(vW.x * 0.05 + uTime * 0.8) * 0.05 + sin((vW.x + vW.z) * 0.11 - uTime * 1.3) * 0.03,
+          (sin(vW.x * 0.05 + uTime * 0.8) * 0.05 + sin((vW.x + vW.z) * 0.11 - uTime * 1.3) * 0.03) * waveAtten,
           1.0,
-          cos(vW.z * 0.045 + uTime * 0.6) * 0.05 + sin(vW.z * 0.13 + uTime) * 0.025
+          (cos(vW.z * 0.045 + uTime * 0.6) * 0.05 + sin(vW.z * 0.13 + uTime) * 0.025) * waveAtten
         ));
         vec3 V = normalize(cameraPosition - vW);
-        float fr = pow(1.0 - max(dot(n, V), 0.0), 3.0);
+        float frBase = clamp(1.0 - max(dot(n, V), 0.0), 0.0, 1.0);
+        float fr = frBase * frBase * frBase;
         float d = mix(vW.z - coastZ(vW.x), 60.0, uFlat);
         vec3 base = mix(uShallow, uDeep, smoothstep(0.0, 240.0, d));
         vec3 c = mix(base, uSky, fr * 0.32);
         vec3 Hh = normalize(normalize(uSun) + V);
-        c += uSunC * pow(max(dot(n, Hh), 0.0), 140.0) * 1.4;
-        float foam = (1.0 - smoothstep(0.0, 7.0, d)) * (0.55 + 0.45 * sin(uTime * 2.0 + vW.x * 0.2)) * (1.0 - uFlat);
+        c += uSunC * pow(max(dot(n, Hh), 1e-4), 140.0) * 1.4;
+        float onBeach = step(-1100.0, vW.x) * step(vW.x, 1100.0);
+        float foam = onBeach * (1.0 - smoothstep(0.0, 7.0, d)) * (0.55 + 0.45 * sin(uTime * 2.0 + vW.x * 0.2)) * (1.0 - uFlat);
         c = mix(c, vec3(1.0), foam * 0.4);
         gl_FragColor = vec4(c, mix(1.0, 0.92, uFlat));
         #include <colorspace_fragment>
@@ -193,9 +226,7 @@ export function createTerrainSystem(scene, isLowPower = false) {
       }`,
     });
 
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(8000, 4000, 1, 1), makeWaterMat(false));
-  sea.rotation.x = -Math.PI / 2;
-  sea.position.set(0, 0, 1800);
+  const sea = new THREE.Mesh(buildSeaGeometry(), makeWaterMat(false));
   scene.add(sea);
 
   const rPts = densify(RIVER, 6);

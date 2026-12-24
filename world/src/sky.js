@@ -59,8 +59,8 @@ export function createSkySystem(scene) {
     void main() {
       vec3 d = normalize(vD);
       float t = max(d.y, 0.0);
-      vec3 c = mix(uH, uZ, pow(t, 0.5));
-      float s = max(dot(d, normalize(uS)), 0.0);
+      vec3 c = mix(uH, uZ, sqrt(t));
+      float s = max(dot(d, normalize(uS)), 1e-4);
       c += uSC * (pow(s, 1500.0) * 8.0 + pow(s, 10.0) * 0.28) * uSV;
       if (d.y < 0.0) c = uH * 0.92;
       gl_FragColor = vec4(c, 1.0);
