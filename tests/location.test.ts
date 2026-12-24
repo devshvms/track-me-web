@@ -1016,10 +1016,12 @@ test('locationHandler suppresses zig-zag path points and freezes coordinates whi
 async function postWithExec(
   sessionId: string,
   exec: (runReal: () => Promise<any[]>) => Promise<any>,
+  paired = false,
 ) {
   const redis = await getRedisClient();
   await redis.set(`session:${sessionId}`, JSON.stringify({
     sessionId,
+    ...(paired ? { liveRide: pair } : {}),
     ownerUid: 'user-owner-123',
     status: 'active',
     expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
@@ -1033,6 +1035,11 @@ async function postWithExec(
     const wrapper: any = {
       set: (...args: any[]) => { real.set(...args); return wrapper; },
       zCount: (...args: any[]) => { real.zCount(...args); return wrapper; },
+      hLen: (key: string) => {
+        assert.ok(paired);
+        assert.strictEqual(key, `group:${pair.groupId}:members`);
+        return wrapper;
+      },
       exec: () => exec(() => real.exec()),
     };
     return wrapper;
@@ -1056,6 +1063,19 @@ async function postWithExec(
   await redis.del(`session:${sessionId}`);
   return { status: res.captured.statusCode, body: res.captured.body, stored };
 }
+
+test('host sync follows rider seats independently of browser viewers', () => withLiveRideFlag(async () => {
+  for (const [riders, viewers, sync] of [[1, 8, false], [2, 0, true], [5, 1, true], [1, 0, false], [0, 4, null]]) {
+    const { body } = await postWithExec('paired-mode', async () => ['OK', viewers, riders], true);
+    assert.deepStrictEqual(body.liveRide, { riders: riders || null, syncRiders: sync });
+    assert.strictEqual(body.activeViewers, viewers);
+  }
+  const { body } = await postWithExec('paired-no-roster', async () => {
+    throw new MultiErrorReply(['OK', 3, new ErrorReply('unavailable')] as any, [2]);
+  }, true);
+  assert.strictEqual(body.activeViewers, 3);
+  assert.deepStrictEqual(body.liveRide, { riders: null, syncRiders: null });
+}));
 
 test('resolveViewerPresence accepts only finite nonnegative integer counts (TASK-426)', () => {
   assert.deepStrictEqual(resolveViewerPresence(0, 1000), {

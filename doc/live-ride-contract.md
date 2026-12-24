@@ -29,3 +29,15 @@ Reuse both relays, with one server-owned lifetime. Keep five riders including th
 ## Release checks still required
 
 Race the last seat, duplicate start, join versus stop, expiry and late host writes against real isolated Redis. Verify no group keys survive stop. Check flag-off parity, old /g, trusted notices, Android and iOS fragment handoff, browser refresh, denied permissions and offline save. No production change is implied by this evaluation.
+
+## One link, demand-driven sync (24 December follow-up)
+
+Reserve the group at share time. Delay its network traffic until a second rider joins. This spends storage and a roster-length check up front, but avoids asking a sleeping or offline host to mint keys or reissue a link on first join. Creating a PREPARING lobby and continuously polling it would still cost a heartbeat every 30 seconds (lib/group/cadence.ts).
+
+1. The host generates the invite and six-character code using the existing group client. One paired create reserves a host-only LIVE roster. The only public URL is /live/<sessionId>#<invite>. No redirect or second URL is necessary. The server binds sessionId ↔ groupId privately. The code entry and invite hash resolve to that same group, using today's wrapped-token flow. A code is optional for a recipient with the link. Code expiry leaves the full link valid until stop or expiry.
+2. Watch fetches the host and pings. Existing viewer-based cadence can respond to spectators. It never starts rider sync. An app choosing Join resolves the token hash and must verify the returned group is bound to this session before recording or sending positions. Add a session match check to join, including old /g and manual-code paths for paired groups. Never treat a public session ID as a join credential.
+3. The existing atomic join script serializes simultaneous requests and counts the host. The next host location POST returns liveRide {riders, syncRiders} from HLEN in the same transaction. True means begin or continue encrypted sync alongside host sharing. False means host alone, so suspend sync but retain the invite. Null means keep the previous mode. While a rider is present, override spectator-only idle cadence even when activeViewers is zero. Ignore stale responses and hints arriving after stop.
+4. First join can wait until the next host upload (potentially a minute in Eco mode, longer offline). Show the last host update time until fresh data arrives. Measure this delay before considering an authenticated wake notification. A disconnected rider may still hold a seat until leave or expiry. Do not equate roster size with online presence.
+5. The final guest leaving returns the host to solo sharing. Never reset expiry or change links on transitions. Explicit stop invalidates all join paths. A session already shared without an invite remains watch-only. Do not generate a rider credential from an old public URL.
+
+Implemented here are the gated read path and host feedback. Creating and binding the pair, enforcing that binding on join, coupled stop, mobile sync behavior and UI still need integration tests.

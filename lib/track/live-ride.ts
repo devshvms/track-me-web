@@ -18,18 +18,38 @@ function count(value: unknown, minimum: number): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum ? value : null;
 }
 
-// Only a paired start may write this association. Never project the stored object directly.
-export async function viewerLiveRide(
-  redis: { multi(): Counts },
-  sessionId: string,
-  session: { status?: unknown; liveRide?: unknown },
-  now = Date.now(),
-) {
+type Session = { status?: unknown; liveRide?: unknown };
+
+function activePair(session: Session) {
   const pair = session.liveRide;
   if (process.env.RX_LIVE_RIDE !== 'true' || session.status !== 'active' ||
       !pair || typeof pair !== 'object' || !('activity' in pair) || !('groupId' in pair) ||
       !isActivity(pair.activity) || !isValidGroupId(pair.groupId)) return undefined;
 
+  return { activity: pair.activity, groupId: pair.groupId };
+}
+
+// Use the same private association for host feedback and the public viewer.
+export function pairedRosterKey(session: Session) {
+  const pair = activePair(session);
+  return pair && groupMembersKey(pair.groupId);
+}
+
+// A watcher never starts rider sync. Unknown membership must preserve the previous mode.
+export function hostRelayHint(raw: unknown) {
+  const riders = count(raw, 1);
+  return { riders, syncRiders: riders === null ? null : riders > 1 };
+}
+
+// Only a paired start may write this association. Never project the stored object directly.
+export async function viewerLiveRide(
+  redis: { multi(): Counts },
+  sessionId: string,
+  session: Session,
+  now = Date.now(),
+) {
+  const pair = activePair(session);
+  if (!pair) return undefined;
   const activity = pair.activity;
   try {
     const tx = redis.multi();

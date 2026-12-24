@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { viewerLiveRide } from '../../../lib/track/live-ride';
+import { hostRelayHint, pairedRosterKey, viewerLiveRide } from '../../../lib/track/live-ride';
 import { MultiErrorReply } from 'redis';
 import { getRedisClient } from '../../../lib/redis';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
@@ -292,6 +292,8 @@ export default async function handler(
       // Ping already prunes expired viewers and sets viewersKey TTL, avoiding redundant Redis
       // write mutations (zRemRangeByScore) on every 5s location push ($0/mo Upstash budget).
       let rawViewerCount: unknown;
+      let rawRiders: unknown;
+      const rosterKey = pairedRosterKey(sessionData);
       const viewersKey = `session:${sessionId}:viewers`;
       const nowMs = Date.now();
       const cutoff = nowMs - STALE_VIEWER_WINDOW_MS;
@@ -307,11 +309,14 @@ export default async function handler(
           multi.set(`session:${sessionId}`, JSON.stringify(sessionData));
         }
         multi.zCount(viewersKey, cutoff, upperBound);
+        // One extra command on the existing host update. No idle group polling.
+        if (rosterKey) multi.hLen(rosterKey);
         try {
           const results = await multi.exec();
           // results[0] = result of set ("OK")
           // results[1] = result of zCount (active non-stale viewers count)
           rawViewerCount = results?.[1];
+          rawRiders = results?.[2];
         } catch (execErr) {
           // node-redis rejects the whole exec() when any queued command errors, but Redis has still
           // applied the others. If only the count failed, the location is saved: report presence as
@@ -319,7 +324,8 @@ export default async function handler(
           const onlyCountFailed =
             execErr instanceof MultiErrorReply && !execErr.errorIndexes.includes(0);
           if (!onlyCountFailed) throw execErr;
-          console.error('Active viewer count lookup error:', execErr);
+          rawViewerCount = execErr.replies[1];
+          rawRiders = execErr.replies[2];
         }
       } else {
         if (remainingTtlSeconds > 0) {
@@ -339,6 +345,7 @@ export default async function handler(
       return response.status(200).json({
         success: true,
         ...resolveViewerPresence(rawViewerCount, nowMs),
+        ...(rosterKey ? { liveRide: hostRelayHint(rawRiders) } : {}),
       });
     }
 
