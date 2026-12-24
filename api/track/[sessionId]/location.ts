@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { viewerLiveRide } from '../../../lib/track/live-ride';
 import { MultiErrorReply } from 'redis';
 import { getRedisClient } from '../../../lib/redis';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
@@ -135,6 +136,8 @@ export default async function handler(
       for (const field of VIEWER_VISIBLE_FIELDS) {
         if (field in sessionData) viewerPayload[field] = sessionData[field];
       }
+      const liveRide = await viewerLiveRide(redis, sessionId, sessionData);
+      if (liveRide) viewerPayload.liveRide = liveRide;
       return response.status(200).json(viewerPayload);
     } 
     

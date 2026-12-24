@@ -1,3 +1,4 @@
+import { viewerLiveRide } from '../lib/track/live-ride';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,6 +39,73 @@ const tests: TestCase[] = [];
 function test(name: string, fn: () => void | Promise<void>) {
   tests.push({ name, fn });
 }
+
+const pair = { activity: 'walk', groupId: '11111111-1111-1111-1111-111111111111', tokenHash: 'private' };
+
+async function withLiveRideFlag(fn: () => Promise<void>) {
+  const previous = process.env.RX_LIVE_RIDE;
+  try {
+    process.env.RX_LIVE_RIDE = 'true';
+    await fn();
+  } finally {
+    if (previous === undefined) delete process.env.RX_LIVE_RIDE;
+    else process.env.RX_LIVE_RIDE = previous;
+  }
+}
+
+test('paired sessions expose activity and aggregate counts only', () => withLiveRideFlag(async () => {
+  const calls: unknown[] = [];
+  const redis = { multi: () => ({
+    hLen: (key: string) => calls.push(key),
+    zCount: (...args: unknown[]) => calls.push(args),
+    exec: async () => [5, 0],
+  }) };
+  const session = { status: 'active', liveRide: pair };
+  assert.deepStrictEqual(await viewerLiveRide(redis, 'host', session, 50000),
+    { activity: 'walk', riders: 5, watchers: 0 });
+  assert.deepStrictEqual(calls, [`group:${pair.groupId}:members`, ['session:host:viewers', 10000, 50000]]);
+  for (const invalid of [{}, { ...session, status: 'stopped' },
+    { ...session, liveRide: { ...pair, activity: 'private' } },
+    { ...session, liveRide: { ...pair, groupId: 'bad' } }]) {
+    assert.strictEqual(await viewerLiveRide(redis, 'host', invalid), undefined);
+  }
+  delete process.env.RX_LIVE_RIDE;
+  assert.strictEqual(await viewerLiveRide(redis, 'host', session), undefined);
+  assert.strictEqual(calls.length, 2);
+}));
+
+test('missing roster or invalid counters do not manufacture presence', () => withLiveRideFlag(async () => {
+  for (const result of [[0, -1], [null, '3'], [1], undefined]) {
+    const redis = { multi: () => ({
+      hLen: () => {}, zCount: () => {}, exec: async () => {
+        if (!result) throw new Error('unavailable');
+        return result;
+      },
+    }) };
+    assert.deepStrictEqual(await viewerLiveRide(redis, 'host', { status: 'active', liveRide: pair }),
+      { activity: 'walk', riders: null, watchers: null });
+  }
+}));
+
+test('location GET keeps the host map and hides private association on count failure', () => withLiveRideFlag(async () => {
+  const redis = await getRedisClient();
+  const sessionId = 'paired-viewer-test';
+  const key = 'session:' + sessionId;
+  const saved = redis.multi;
+  try {
+    await redis.set(key, JSON.stringify({ status: 'active', username: 'Host', ownerUid: 'private', liveRide: pair }));
+    redis.multi = () => { throw new Error('unavailable'); };
+    const res = fakeResponse();
+    await locationHandler({ method: 'GET', query: { sessionId } } as any, res as any);
+    assert.strictEqual(res.captured.statusCode, 200);
+    assert.deepStrictEqual(res.captured.body, {
+      status: 'active', username: 'Host', liveRide: { activity: 'walk', riders: null, watchers: null },
+    });
+  } finally {
+    redis.multi = saved;
+    await redis.del(key);
+  }
+}));
 
 test('VIEWER_VISIBLE_FIELDS omits owner identity fields', () => {
   const fields = [...VIEWER_VISIBLE_FIELDS] as string[];
