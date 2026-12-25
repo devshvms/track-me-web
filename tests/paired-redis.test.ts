@@ -114,6 +114,39 @@ async function run() {
     assert.equal(viewers.filter(v => v.status === 429).length, 1);
     assert.equal((await call(group, { action: 'leave' }, { groupId: second.body.groupId })).status, 200);
     assert.equal((await call(location, { sessionId: second.body.sessionId })).body.status, 'stopped');
+    for (const mode of ['missing', 'corrupt', 'ended']) {
+      const uid = 'owner-' + mode;
+      const invite = { ...liveRide, joinCode: generateJoinCode(), tokenHash: randomBytes(32).toString('hex') };
+      const created = await call(start, {}, { ...body, liveRide: invite }, uid);
+      assert.equal(created.status, 200);
+      const q = { sessionId: created.body.sessionId };
+      const id = created.body.groupId;
+      const relay = allGroupKeys(id, invite.tokenHash, invite.joinCode);
+      const session = 'session:' + q.sessionId;
+      assert.equal((await call(ping, q, { viewerId: 'watcher' })).status, 200);
+      if (mode === 'ended') {
+        assert.equal((await call(group, { action: 'state' }, { groupId: id, state: 'ENDED' }, uid)).status, 200);
+        assert.equal(await redis.exists(relay), 0);
+      } else {
+        if (mode === 'missing') await redis.del(relay[0]);
+        else await redis.set(relay[0], '{bad', { KEEPTTL: true });
+        const previous = await redis.get(session);
+        const upload = await call(location, q, fix, uid);
+        assert.equal(upload.status, 410);
+        assert.equal(upload.body.code, 'LIVE_GROUP_GONE');
+        assert.equal(await redis.get(session), previous);
+        assert.equal((await call(stop, q, {}, 'guest')).status, 403);
+        const ownerless = JSON.parse(previous!);
+        delete ownerless.ownerUid;
+        await redis.set(session, JSON.stringify(ownerless), { KEEPTTL: true });
+        assert.equal((await call(stop, q, {}, uid)).status, 403);
+        await redis.set(session, previous!, { KEEPTTL: true });
+        assert.equal((await call(stop, q, {}, uid)).status, 200);
+      }
+      assert.equal(await redis.exists(session + ':viewers'), 0);
+      assert.equal((await call(location, q)).body.status, 'stopped');
+      assert.equal((await call(stop, q, {}, uid)).status, 200);
+    }
     console.log('Paired start, resolve, capacity, sync, leave, late writes, expiry and stop checks passed');
   } finally {
     await redis.quit();

@@ -53,3 +53,11 @@ Use a fresh dedicated Redis instance with persistence disabled. Substitute its l
 ```sh
 DISPOSABLE_REDIS=yes REDIS_URL=redis://127.0.0.1:<port> POSTHOG_API_KEY='' node_modules/.bin/ts-node --project tests/tsconfig.json tests/paired-redis.test.ts
 ```
+
+## Relay loss and rollback
+
+A host location POST returning 410 LIVE_GROUP_GONE means the relay is missing, unreadable or no longer bound. Stop uploading and call track stop. Preserve local recording. The authenticated session owner can still close the public link. The fallback compares the session version, marks it stopped and removes viewers without deleting unverified group keys. Residual relay keys expire under their original TTLs. Retry 409 only for competing writes.
+
+With RX_LIVE_RIDE off, legacy ping checks existence alone. A late ping can recreate a viewer set during the stopped summary buffer. It cannot restart the session. Keep this in mind when reading rollback counts.
+
+The mobile apps own §14 live_ride_* events for paired rides. Paired requests bypass the standalone web_live_share_session_started and web_live_share_session_stopped events. Validate mobile instrumentation before interpreting a drop in that standalone funnel.

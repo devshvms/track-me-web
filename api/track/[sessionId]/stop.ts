@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { readGroup } from '../../../lib/group/store';
-import { stopPair } from '../../../lib/track/paired-session';
+import { stopPair, stopSessionOnly } from '../../../lib/track/paired-session';
 import { getRedisClient } from '../../../lib/redis';
 import { captureTelemetryEvent } from '../../../lib/posthog';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
@@ -71,7 +71,7 @@ export default async function handler(
     const { stopReason, stopKind, notifyWatchersOnEnd, distanceKm } = request.body || {};
 
     const sessionData = JSON.parse(sessionDataStr);
-    if (sessionData.ownerUid && sessionData.ownerUid !== decoded.uid) {
+    if ((sessionData.liveRide || sessionData.ownerUid) && sessionData.ownerUid !== decoded.uid) {
       throw new AuthError(403, 'Forbidden. You do not own this live share session.');
     }
 
@@ -112,10 +112,11 @@ export default async function handler(
         return response.status(200).json({ success: true, message: 'Sharing stopped' });
       }
       const group = await readGroup(sessionData.liveRide.groupId);
-      if (!group || group.liveSessionId !== cleanSessionId || group.ownerUid !== decoded.uid) {
-        return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
-      }
-      const result = await stopPair(group, sessionDataStr, JSON.stringify(sessionData), finalTtl);
+      const bound = group && group.liveSessionId === cleanSessionId && group.ownerUid === decoded.uid &&
+        group.groupId === sessionData.liveRide.groupId && group.tokenHash && group.joinCode;
+      const result = bound
+        ? await stopPair(group, sessionDataStr, JSON.stringify(sessionData), finalTtl)
+        : await stopSessionOnly(cleanSessionId, sessionDataStr, JSON.stringify(sessionData), finalTtl);
       if (result !== 1) return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
       if (elapsedHours > 0) {
         try { await redis.incrByFloat('stats:total_hours', elapsedHours); } catch { /* best effort */ }

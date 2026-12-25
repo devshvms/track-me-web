@@ -318,6 +318,9 @@ export default async function handler(
         if (rosterKey) multi.hLen(rosterKey);
         try {
           const results = await multi.exec();
+          if (sessionData.liveRide && results[0] === -1) {
+            return response.status(410).json({ code: 'LIVE_GROUP_GONE' });
+          }
           if (sessionData.liveRide && results[0] === 0) {
             return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
           }
@@ -331,6 +334,9 @@ export default async function handler(
           const onlyCountFailed =
             execErr instanceof MultiErrorReply && !execErr.errorIndexes.includes(0);
           if (!onlyCountFailed) throw execErr;
+          if (sessionData.liveRide && (execErr.replies[0] as unknown) === -1) {
+            return response.status(410).json({ code: 'LIVE_GROUP_GONE' });
+          }
           if (sessionData.liveRide && (execErr.replies[0] as unknown) === 0) {
             return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
           }

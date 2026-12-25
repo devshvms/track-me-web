@@ -89,13 +89,32 @@ export async function createPair(session: Session, pair: Pair) {
 
 // Compare the version read by the owner before appending a location. A concurrent stop wins.
 const UPDATE = `
-if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('EXISTS',KEYS[2]) == 0 then return 0 end
+if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+local ok, group = pcall(cjson.decode,redis.call('GET',KEYS[2]) or '')
+if not ok or type(group) ~= 'table' or group.liveSessionId ~= ARGV[3]
+   or group.groupId ~= ARGV[4] then return -1 end
 redis.call('SET',KEYS[1],ARGV[2],'KEEPTTL')
 return 1
 `;
 export function queuePairedUpdate(tx: { eval: (script: string, options: {keys: string[]; arguments: string[]}) => unknown },
   sessionId: string, groupId: string, previous: string, next: string) {
-  tx.eval(UPDATE, { keys: [`session:${sessionId}`, groupKey(groupId)], arguments: [previous, next] });
+  tx.eval(UPDATE, { keys: [`session:${sessionId}`, groupKey(groupId)], arguments: [previous, next, sessionId, groupId] });
+}
+
+// The authenticated session owner must be able to stop even if the relay is lost.
+// Never derive deletion keys from a missing or unrelated record.
+const STOP_SESSION_ONLY = `
+if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3])
+redis.call('DEL',KEYS[2])
+return 1
+`;
+export async function stopSessionOnly(id: string, previous: string, stopped: string, ttl: number) {
+  const redis = await getStrictRedisClient();
+  return redis.eval(STOP_SESSION_ONLY, {
+    keys: [`session:${id}`, `session:${id}:viewers`],
+    arguments: [previous, stopped, String(ttl)],
+  });
 }
 
 // KEYS 1..7 follow allGroupKeys. A short code can expire and be reused before this ride ends.
