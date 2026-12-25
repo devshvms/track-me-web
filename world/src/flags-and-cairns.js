@@ -96,11 +96,14 @@ export function createFlagsAndCairnsSystem(scene, trailSystem, data) {
   const dot = new THREE.Group();
   const coreParts = [
     { geometry: new THREE.SphereGeometry(2.8, 20, 14), color: '#29b6f6', matrix: makeTransform() },
-    { geometry: new THREE.TorusGeometry(3.9, 0.6, 8, 32), color: '#ffffff', matrix: makeTransform({ rot: [Math.PI / 2, 0, 0] }) },
+    { geometry: new THREE.TorusGeometry(3.9, 0.6, 8, 32), color: '#ffffff', matrix: makeTransform({ rot: [0, 0, 0] }) },
   ];
   const coreGeo = mergeColoredParts(coreParts);
   coreParts.forEach((pt) => pt.geometry.dispose());
-  dot.add(new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })));
+  const coreMesh = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+  coreMesh.scale.setScalar(1.24);
+  coreMesh.position.y = 5.4;
+  dot.add(coreMesh);
 
   const pulse = new THREE.Mesh(
     new THREE.RingGeometry(4.5, 6.2, 40),
@@ -211,6 +214,7 @@ export function createFlagsAndCairnsSystem(scene, trailSystem, data) {
   }
 
   function updatePeerBillboards(camera) {
+    coreMesh.quaternion.copy(camera.quaternion);
     if (!peerMesh.visible || currentPeers.length === 0) return;
     currentPeers.forEach((peer, i) => {
       const mins = typeof peer.minutes === 'number' ? peer.minutes : 0;
