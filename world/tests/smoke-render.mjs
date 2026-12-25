@@ -305,6 +305,37 @@ async function runSmokeTest() {
       'snapshot() did not return valid PNG data URL'
     );
 
+    // Verify postcard snapshot({ w, h, checkpoint }) frames each checkpoint and restores camera (TASK-458)
+    await cdp.eval(`(() => {
+      window.TrackMeWorld.setSeason({ country: 'IN', month: 9 });
+      window.TrackMeWorld.setTime({ hour: 10.5 });
+      window.TrackMeWorld.camera({ preset: 'home' });
+      window.__TrackMeWorldDebug.renderNow();
+    })()`);
+    const camBefore = await cdp.eval('window.__TrackMeWorldDebug.getCameraState()');
+    const homePortrait = await cdp.eval('window.TrackMeWorld.snapshot({ w: 720, h: 900 })');
+    const postcardDir = process.env.POSTCARD_SAMPLES_DIR || null;
+    if (postcardDir) fs.mkdirSync(postcardDir, { recursive: true });
+    for (const [label, cpArg] of [['lighthouse', "'lighthouse'"], ['sunflower-5', '5'], ['summit', "'summit'"]]) {
+      const pcUrl = await cdp.eval(`window.TrackMeWorld.snapshot({ w: 720, h: 900, checkpoint: ${cpArg} })`);
+      assert.ok(
+        typeof pcUrl === 'string' && pcUrl.startsWith('data:image/png;base64,') && pcUrl.length > 2000,
+        `postcard snapshot(${label}) invalid`
+      );
+      assert.notEqual(pcUrl, homePortrait, `postcard snapshot(${label}) should differ from default home camera`);
+      if (postcardDir) {
+        const b64 = pcUrl.slice('data:image/png;base64,'.length);
+        fs.writeFileSync(path.join(postcardDir, `postcard-${label}.png`), Buffer.from(b64, 'base64'));
+      }
+    }
+    const camAfter = await cdp.eval('window.__TrackMeWorldDebug.getCameraState()');
+    assert.deepEqual(camAfter, camBefore, 'snapshot({ checkpoint }) must restore exact camera state');
+    const badCheckpointErr = await cdp.eval(`
+      window.TrackMeWorld.snapshot({ w: 720, h: 900, checkpoint: 'not-a-place' })
+        .then(() => 'NO_ERROR', (e) => String(e && e.message || e))
+    `);
+    assert.ok(badCheckpointErr.includes('Unknown checkpoint'), `expected unknown checkpoint error, got ${badCheckpointErr}`);
+
     // Verify pause / resume
     await cdp.eval('window.TrackMeWorld.pause()');
     assert.equal(await cdp.eval('window.__TrackMeWorldDebug.getRenderInfo().paused'), true);

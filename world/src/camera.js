@@ -189,6 +189,123 @@ export function createCameraSystem(canvas, camera, trailSystem, progressFn, call
     );
   }
 
+  function getState() {
+    return {
+      preset: cam.preset,
+      target: cam.target.clone(),
+      yaw: cam.yaw,
+      pitch: cam.pitch,
+      dist: cam.dist,
+      ty: cam.ty,
+      tp: cam.tp,
+      td: cam.td,
+      tt: cam.tt.clone(),
+      follow: cam.follow,
+      user: cam.user,
+      position: camera.position.clone(),
+      quaternion: camera.quaternion.clone(),
+    };
+  }
+
+  function restoreState(state) {
+    if (!state) return;
+    cam.preset = state.preset;
+    cam.target.copy(state.target);
+    cam.yaw = state.yaw;
+    cam.pitch = state.pitch;
+    cam.dist = state.dist;
+    cam.ty = state.ty;
+    cam.tp = state.tp;
+    cam.td = state.td;
+    cam.tt.copy(state.tt);
+    cam.follow = state.follow;
+    cam.user = state.user;
+    camera.position.copy(state.position);
+    camera.quaternion.copy(state.quaternion);
+    camera.updateMatrixWorld?.();
+  }
+
+  /**
+   * Frames a checkpoint for a postcard shot (SCOPE_1.9.8 §16):
+   * place in the vertical/horizontal middle, horizon near the top fifth (sky in top 20%),
+   * picking the clearest azimuth so terrain ridges do not block the checkpoint or fill the sky.
+   */
+  function frameCheckpoint(cp, fovDegrees = 58) {
+    const al = cpAlong[cp.index];
+    const p = pointAt(al);
+    const ahead = pointAt(al + 60);
+    const dx = ahead.x - p.x;
+    const dz = ahead.z - p.z;
+    const baseYaw = dx * dx + dz * dz > 1 ? Math.atan2(-dx, -dz) : 0;
+    const halfFovRad = ((fovDegrees * Math.PI) / 180) * 0.5;
+    // Lower horizon slightly so even hilly terrain keeps sky across the top fifth.
+    const pitch = clamp(Math.atan(0.56 * Math.tan(halfFovRad)), 0.12, 0.34);
+    const isSummit = cp.id === 'summit' || Boolean(cp.isLaunch);
+    const dist = isSummit ? 240 : 210;
+    const targetY = p.y + (isSummit ? 14 : 6);
+    const cosP = Math.cos(pitch);
+
+    const offsets = [0.34, -0.34, 0.95, -0.95, 1.65, -1.65, 2.35, -2.35, Math.PI];
+    let bestYaw = baseYaw + 0.34;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < offsets.length; i++) {
+      const yaw = baseYaw + offsets[i];
+      const sinY = Math.sin(yaw);
+      const cosY = Math.cos(yaw);
+      const cx = p.x + sinY * cosP * dist;
+      const cz = p.z + cosY * cosP * dist;
+      const cy = Math.max(targetY + Math.sin(pitch) * dist, H(cx, cz) + 18);
+
+      // Measure foreground line-of-sight obstruction between camera and checkpoint.
+      let obstruction = 0;
+      for (let s = 1; s <= 5; s++) {
+        const f = s / 6;
+        const sx = lerp(cx, p.x, f);
+        const sz = lerp(cz, p.z, f);
+        const rayY = lerp(cy, targetY, f);
+        const block = H(sx, sz) + 10 - rayY;
+        if (block > obstruction) obstruction = block;
+      }
+
+      // Measure distant skyline angle behind checkpoint so sky stays open in top fifth.
+      let maxBgAngle = 0;
+      for (const bd of [450, 950, 1650]) {
+        const bx = p.x - sinY * bd;
+        const bz = p.z - cosY * bd;
+        const angle = (H(bx, bz) - targetY) / bd;
+        if (angle > maxBgAngle) maxBgAngle = angle;
+      }
+
+      const idealCamY = targetY + Math.sin(pitch) * dist;
+      const camLift = Math.max(0, H(cx, cz) + 20 - idealCamY);
+      // Only penalize distant ridges tall enough to crowd the top-fifth sky band,
+      // keeping scenic landmarks (e.g. Lighthouse, balloon) framed along the trail view.
+      const skyBlock = Math.max(0, maxBgAngle - 0.18);
+      const score = obstruction * 12 + camLift * 10 + skyBlock * 180 + i * 0.6;
+      if (score < bestScore) {
+        bestScore = score;
+        bestYaw = yaw;
+      }
+    }
+
+    cam.target.set(p.x, targetY, p.z);
+    cam.tt.copy(cam.target);
+    cam.yaw = cam.ty = bestYaw;
+    cam.pitch = cam.tp = pitch;
+    cam.dist = cam.td = dist;
+    cam.follow = false;
+
+    const cx = p.x + Math.sin(bestYaw) * cosP * dist;
+    const cz = p.z + Math.cos(bestYaw) * cosP * dist;
+    const minGroundY = H(cx, cz) + 20;
+    const cy = Math.max(targetY + Math.sin(pitch) * dist, minGroundY);
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(p.x, targetY, p.z);
+    camera.updateMatrixWorld?.();
+    return { target: cam.target.clone(), yaw: bestYaw, pitch, dist };
+  }
+
   return {
     cam,
     setPreset,
@@ -196,5 +313,8 @@ export function createCameraSystem(canvas, camera, trailSystem, progressFn, call
     update,
     isSettled,
     isDragging: () => dragging,
+    getState,
+    restoreState,
+    frameCheckpoint,
   };
 }

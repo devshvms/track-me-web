@@ -251,12 +251,23 @@ function bootWorld() {
     resume() {
       qualityCtrl.resume();
     },
-    async snapshot({ w, h }) {
+    async snapshot({ w, h, checkpoint }) {
+      let targetCp = null;
+      if (checkpoint !== undefined) {
+        targetCp = trailSystem.cps.find((c) =>
+          typeof checkpoint === 'number' ? c.index === checkpoint : c.id === checkpoint
+        );
+        if (!targetCp) {
+          throw new RangeError(`Unknown checkpoint: ${checkpoint}`);
+        }
+      }
       const prevW = canvas.width;
       const prevH = canvas.height;
       const prevPr = renderer.getPixelRatio();
       const prevAspect = camera.aspect;
       const prevFov = camera.fov;
+      const prevCamState = targetCp ? cameraSystem.getState() : null;
+      const prevDotVisible = flagsSystem.dot.visible;
       try {
         if (w && h) {
           renderer.setPixelRatio(1);
@@ -265,17 +276,29 @@ function bootWorld() {
           camera.fov = camera.aspect < 0.8 ? 58 : 42;
           camera.updateProjectionMatrix();
         }
+        if (targetCp) {
+          flagsSystem.dot.visible = false;
+          const framed = cameraSystem.frameCheckpoint(targetCp, camera.fov);
+          skySystem.update(clock, 0, camera, framed.target, framed.dist, true);
+          flagsSystem.updatePeerBillboards(camera);
+        }
         renderer.render(scene, camera);
         return canvas.toDataURL('image/png');
       } finally {
+        if (prevCamState) {
+          cameraSystem.restoreState(prevCamState);
+          flagsSystem.dot.visible = prevDotVisible;
+          skySystem.update(clock, 0, camera, cameraSystem.cam.target, cameraSystem.cam.dist, true);
+          flagsSystem.updatePeerBillboards(camera);
+        }
         if (w && h) {
           renderer.setPixelRatio(prevPr);
           renderer.setSize(prevW / prevPr, prevH / prevPr, false);
           camera.aspect = prevAspect;
           camera.fov = prevFov;
           camera.updateProjectionMatrix();
-          renderer.render(scene, camera);
         }
+        renderer.render(scene, camera);
       }
     },
     replayTrip({ fromMinutes, toMinutes }) {
@@ -298,6 +321,18 @@ function bootWorld() {
       paused: qualityCtrl.isPaused(),
       contextLost: qualityCtrl.isContextLost(),
     }),
+    getCameraState: () => {
+      const st = cameraSystem.getState();
+      return {
+        preset: st.preset,
+        follow: st.follow,
+        yaw: st.yaw,
+        pitch: st.pitch,
+        dist: st.dist,
+        target: [st.target.x, st.target.y, st.target.z],
+        position: [st.position.x, st.position.y, st.position.z],
+      };
+    },
     triggerLaunch: () => {
       landmarksSystem.triggerLaunch();
       qualityCtrl.requestRender(3000);

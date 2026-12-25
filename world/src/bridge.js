@@ -119,7 +119,24 @@ export function validateSnapshotArgs(args = {}) {
   if (args.h !== undefined && (!Number.isInteger(args.h) || args.h <= 0 || args.h > 4096)) {
     throw new RangeError('snapshot.h must be an integer in 1..4096');
   }
-  return { w: args.w, h: args.h };
+  let checkpoint;
+  if (args.checkpoint !== undefined && args.checkpoint !== null) {
+    if (typeof args.checkpoint === 'string') {
+      const trimmed = args.checkpoint.trim();
+      if (!trimmed) {
+        throw new RangeError('snapshot.checkpoint string must be non-empty');
+      }
+      checkpoint = trimmed;
+    } else if (typeof args.checkpoint === 'number') {
+      if (!Number.isInteger(args.checkpoint) || args.checkpoint < 0) {
+        throw new RangeError('snapshot.checkpoint index must be a non-negative integer');
+      }
+      checkpoint = args.checkpoint;
+    } else {
+      throw new TypeError('snapshot.checkpoint must be a checkpoint id string or non-negative integer index');
+    }
+  }
+  return { w: args.w, h: args.h, checkpoint };
 }
 
 export function validateReplayArgs(args) {
