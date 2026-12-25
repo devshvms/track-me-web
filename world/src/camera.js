@@ -4,7 +4,7 @@ import { H, clamp, lerp } from './math.js';
 const MAX_HOME_YAW = (70 * Math.PI) / 180;
 
 export const CAMERA_PRESETS = {
-  home: { pitch: 0.145, dist: 550, yaw: 0, follow: true },
+  home: { pitch: 0.4, dist: 240, yaw: 0, follow: true },
   bird: { pitch: 1.36, dist: 620, yaw: 0, follow: true },
   world: { pitch: 0.5, dist: 2450, yaw: 0, follow: false, t: [60, 120, -640] },
   summit: { pitch: 0.3, dist: 470, yaw: -0.55, follow: false, t: [70, 0, -1580] },
@@ -16,11 +16,11 @@ export function createCameraSystem(canvas, camera, trailSystem, progressFn, call
     preset: 'home',
     target: new THREE.Vector3(),
     yaw: 0,
-    pitch: 0.145,
-    dist: 550,
+    pitch: 0.4,
+    dist: 240,
     ty: 0,
-    tp: 0.145,
-    td: 550,
+    tp: 0.4,
+    td: 240,
     tt: new THREE.Vector3(),
     follow: true,
     user: false,
@@ -76,11 +76,11 @@ export function createCameraSystem(canvas, camera, trailSystem, progressFn, call
       // Update yaw before computing follow-target offset so instant/reduceMotion frames use the aligned view vector
       cam.yaw = lerp(cam.yaw, cam.ty, k);
       const isHome = cam.preset === 'home' && !cam.user && cam.tp <= 1;
-      const f = cam.tp > 1 ? 0.15 : 0.3;
+      const f = cam.tp > 1 ? 0.15 : isHome ? 0.18 : 0.3;
       const fx = Math.sin(cam.yaw);
       const fz = Math.cos(cam.yaw);
-      const ah = cam.tp > 1 ? 0 : isHome ? -34 : 40;
-      const ty = isHome ? lerp(p.y, a.y, 0.25) : p.y;
+      const ah = cam.tp > 1 ? 0 : isHome ? -44 : 40;
+      const ty = p.y;
       cam.tt.set(lerp(p.x, a.x, f) - fx * ah, ty, lerp(p.z, a.z, f) - fz * ah);
     } else {
       cam.yaw = lerp(cam.yaw, cam.ty, k);
@@ -98,7 +98,7 @@ export function createCameraSystem(canvas, camera, trailSystem, progressFn, call
     );
     const gh = H(camera.position.x, camera.position.z) + 14;
     if (camera.position.y < gh) camera.position.y = gh;
-    const lookY = cam.preset === 'home' && !cam.user && cam.tp <= 1 ? -7 : 6;
+    const lookY = cam.preset === 'home' && !cam.user && cam.tp <= 1 ? 0 : 6;
     camera.lookAt(cam.target.x, cam.target.y + lookY, cam.target.z);
   }
 

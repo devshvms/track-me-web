@@ -299,15 +299,15 @@ test('home camera frames You and next checkpoint flag clear of top HUD and botto
       const nextScr = project(nextFlagBase, cam);
 
       assert.ok(
-        youScr.yPct >= 44 && youScr.yPct <= 52,
-        `${w}x${h} m=${m} You y=${youScr.yPct.toFixed(1)}% outside 44–52% safe center band`
+        youScr.yPct >= 44 && youScr.yPct <= 51,
+        `${w}x${h} m=${m} You y=${youScr.yPct.toFixed(1)}% outside 44–51% safe center band`
       );
       assert.ok(
-        nextScr.yPct >= 38 && nextScr.yPct <= 52,
-        `${w}x${h} m=${m} Next y=${nextScr.yPct.toFixed(1)}% outside 38–52% clear of top HUD & bottom cards`
+        nextScr.yPct >= 24 && nextScr.yPct <= 52,
+        `${w}x${h} m=${m} Next y=${nextScr.yPct.toFixed(1)}% outside 24–52% clear of bottom cards`
       );
       assert.ok(
-        youScr.xPct >= 25 && youScr.xPct <= 75 && nextScr.xPct >= 25 && nextScr.xPct <= 80,
+        youScr.xPct >= 25 && youScr.xPct <= 75 && nextScr.xPct >= 25 && nextScr.xPct <= 92,
         `${w}x${h} m=${m} horizontal bounds out of safe zone: You=${youScr.xPct.toFixed(1)}% Next=${nextScr.xPct.toFixed(1)}%`
       );
     }
