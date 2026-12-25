@@ -1,4 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { readGroup } from '../../../lib/group/store';
+import { stopPair, stopSessionOnly } from '../../../lib/track/paired-session';
 import { getRedisClient } from '../../../lib/redis';
 import { captureTelemetryEvent } from '../../../lib/posthog';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
@@ -69,7 +71,7 @@ export default async function handler(
     const { stopReason, stopKind, notifyWatchersOnEnd, distanceKm } = request.body || {};
 
     const sessionData = JSON.parse(sessionDataStr);
-    if (sessionData.ownerUid && sessionData.ownerUid !== decoded.uid) {
+    if ((sessionData.liveRide || sessionData.ownerUid) && sessionData.ownerUid !== decoded.uid) {
       throw new AuthError(403, 'Forbidden. You do not own this live share session.');
     }
 
@@ -105,37 +107,53 @@ export default async function handler(
     }
     const finalTtl = Math.min(MAX_SESSION_TTL_SECONDS, Math.max(remainingTtl, MIN_POST_RIDE_BUFFER_SECONDS));
 
-    // Pipelined Redis persistence:
-    // Execute state update, stats increment, and viewers set cleanup in a single roundtrip via multi()
-    // when available, reducing serverless invocation time and defending free-tier Redis quotas.
-    try {
-      if (typeof redis.multi === 'function') {
-        const multi = redis.multi();
-        multi.set(`session:${cleanSessionId}`, JSON.stringify(sessionData), {
-          EX: finalTtl,
-        });
-        if (elapsedHours > 0) {
-          multi.incrByFloat('stats:total_hours', elapsedHours);
+    if (sessionData.liveRide) {
+      if (JSON.parse(sessionDataStr).status === 'stopped') {
+        return response.status(200).json({ success: true, message: 'Sharing stopped' });
+      }
+      const group = await readGroup(sessionData.liveRide.groupId);
+      const bound = group && group.liveSessionId === cleanSessionId && group.ownerUid === decoded.uid &&
+        group.groupId === sessionData.liveRide.groupId && group.tokenHash && group.joinCode;
+      const result = bound
+        ? await stopPair(group, sessionDataStr, JSON.stringify(sessionData), finalTtl)
+        : await stopSessionOnly(cleanSessionId, sessionDataStr, JSON.stringify(sessionData), finalTtl);
+      if (result !== 1) return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
+      if (elapsedHours > 0) {
+        try { await redis.incrByFloat('stats:total_hours', elapsedHours); } catch { /* best effort */ }
+      }
+    } else {
+      // Pipelined Redis persistence:
+      // Execute state update, stats increment, and viewers set cleanup in a single roundtrip via multi()
+      // when available, reducing serverless invocation time and defending free-tier Redis quotas.
+      try {
+        if (typeof redis.multi === 'function') {
+          const multi = redis.multi();
+          multi.set(`session:${cleanSessionId}`, JSON.stringify(sessionData), {
+            EX: finalTtl,
+          });
+          if (elapsedHours > 0) {
+            multi.incrByFloat('stats:total_hours', elapsedHours);
+          }
+          multi.del(`session:${cleanSessionId}:viewers`);
+          await multi.exec();
+        } else {
+          await redis.set(`session:${cleanSessionId}`, JSON.stringify(sessionData), {
+            EX: finalTtl,
+          });
+          if (elapsedHours > 0) {
+            await redis.incrByFloat('stats:total_hours', elapsedHours);
+          }
+          await redis.del(`session:${cleanSessionId}:viewers`);
         }
-        multi.del(`session:${cleanSessionId}:viewers`);
-        await multi.exec();
-      } else {
+      } catch (pipelineErr) {
+        console.error('Error saving stopped session in pipeline, falling back:', pipelineErr);
         await redis.set(`session:${cleanSessionId}`, JSON.stringify(sessionData), {
           EX: finalTtl,
         });
-        if (elapsedHours > 0) {
-          await redis.incrByFloat('stats:total_hours', elapsedHours);
-        }
-        await redis.del(`session:${cleanSessionId}:viewers`);
+        try {
+          await redis.del(`session:${cleanSessionId}:viewers`);
+        } catch (_) {}
       }
-    } catch (pipelineErr) {
-      console.error('Error saving stopped session in pipeline, falling back:', pipelineErr);
-      await redis.set(`session:${cleanSessionId}`, JSON.stringify(sessionData), {
-        EX: finalTtl,
-      });
-      try {
-        await redis.del(`session:${cleanSessionId}:viewers`);
-      } catch (_) {}
     }
 
     let notifiedWatchersOnEndCount = 0;
@@ -167,7 +185,7 @@ export default async function handler(
       }
     }
 
-    await captureTelemetryEvent(cleanSessionId, 'web_live_share_session_stopped', {
+    if (!sessionData.liveRide) await captureTelemetryEvent(cleanSessionId, 'web_live_share_session_stopped', {
       sessionId: cleanSessionId,
       session_id: cleanSessionId,
       username: sessionData.username,

@@ -295,6 +295,7 @@ async function handleResolve(request: VercelRequest, response: VercelResponse) {
     // rate-limited 6-character code is reachable by guessing. Returning it costs nothing and
     // is the only way any client learns the group's name.
     const payload: Record<string, unknown> = { ...toPublicView(record, memberCount), meta: record.meta };
+    if (record.liveSessionId) payload.liveSessionId = record.liveSessionId;
     if (wrappedToken) payload.wrappedToken = wrappedToken;
     if (joinCode) payload.joinCode = joinCode;
 
@@ -342,6 +343,9 @@ async function handleJoin(request: VercelRequest, response: VercelResponse) {
     }
 
     const record = await readGroup(body.groupId);
+    // A fragment from a different link must never authorize joining that session.
+    if (record?.liveSessionId !== body.liveSessionId) return sendGone(response);
+    if (record?.liveSessionId && process.env.RX_LIVE_RIDE !== 'true') return sendGone(response);
     const existing = record ? await isMember(body.groupId, decoded.uid) : false;
     const memberCount = record ? await readMemberCount(body.groupId) : 0;
 

@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'crypto';
-import { getRedisClient } from '../../lib/redis';
+import { createPair, parsePair } from '../../lib/track/paired-session';
+import { getRedisClient, getStrictRedisClient, sendRedisError } from '../../lib/redis';
 import { captureTelemetryEvent } from '../../lib/posthog';
 import { absoluteUrl } from '../../lib/http';
 import { requireUser, sendAuthError } from '../../lib/auth';
@@ -11,6 +12,7 @@ import {
   MAX_AUTO_WATCHERS,
 } from '../../lib/track/watchers';
 import {
+  checkGroupCreateLimit,
   checkLiveShareStartLimit,
   checkWatcherInviteLimit,
   sendRateLimited,
@@ -208,6 +210,13 @@ export default async function handler(
     }
 
     const { durationMinutes, username, watcherUids, notifyWatchersOnEnd } = request.body || {};
+    const pairedRequest = request.body?.liveRide !== undefined;
+    if (pairedRequest && process.env.RX_LIVE_RIDE !== 'true') {
+      return response.status(409).json({ code: 'LIVE_RIDE_DISABLED' });
+    }
+    const pair = pairedRequest ? parsePair(request.body.liveRide, durationMinutes) : null;
+    if (pairedRequest && !pair) return response.status(400).json({ code: 'INVALID_LIVE_RIDE' });
+
     let duration = parseInt(durationMinutes, 10);
     if (isNaN(duration) || duration <= 0) {
       duration = 1440;
@@ -222,7 +231,7 @@ export default async function handler(
     const cleanWatcherUids = normalizeWatcherUids(watcherUids, decoded.uid);
     const shouldNotifyWatchersOnEnd = notifyWatchersOnEnd === true;
 
-    const redis = await getRedisClient();
+    const redis = pair ? await getStrictRedisClient() : await getRedisClient();
     const startLimit = await checkLiveShareStartLimit(decoded.uid, redis);
     if (!startLimit.allowed) {
       return sendRateLimited(
@@ -251,34 +260,54 @@ export default async function handler(
       path: [] as [number, number][]
     };
 
-    // CIE-017: Pipeline initial session persistence and 24h stats tracking
-    // in a single atomic roundtrip via multi() when supported.
-    try {
-      if (typeof redis.multi === 'function') {
-        const multi = redis.multi();
-        multi.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-          EX: duration * 60,
-        });
-        multi.incr('stats:total_shares');
-        multi.zAdd('stats:shares_24h', { score: now, value: sessionId });
-        multi.zRemRangeByScore('stats:shares_24h', 0, now - 24 * 60 * 60 * 1000);
-        await multi.exec();
-      } else {
-        await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-          EX: duration * 60,
-        });
-        await redis.incr('stats:total_shares');
-        await redis.zAdd('stats:shares_24h', { score: now, value: sessionId });
-        await redis.zRemRangeByScore('stats:shares_24h', 0, now - 24 * 60 * 60 * 1000);
+    let binding: { groupId: string; joinCode: string } | undefined;
+    if (pair) {
+      const limit = await checkGroupCreateLimit(decoded.uid, redis);
+      if (!limit.allowed) return sendRateLimited(response, limit.retryAfterSec, 'Too many live rides.');
+      const result = await createPair(sessionData, pair);
+      if (!result.ok) return response.status(409).json({ code: result.code });
+      binding = { groupId: result.groupId, joinCode: result.joinCode };
+      if (result.resumed) {
+        const shareLink = absoluteUrl(request, `/live/${result.resumed.sessionId}`);
+        return response.status(200).json({ ...result.resumed, ...binding, shareLink,
+          resumed: true, notifiedWatchersCount: 0 });
       }
-    } catch (e) {
-      console.error('Session write / stats update error:', e);
+      // Stats failure must never fall through to the legacy session-only write.
       try {
-        await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-          EX: duration * 60,
-        });
-      } catch (fallbackErr) {
-        console.error('Fallback session write error:', fallbackErr);
+        await redis.multi().incr('stats:total_shares')
+          .zAdd('stats:shares_24h', { score: now, value: sessionId })
+          .zRemRangeByScore('stats:shares_24h', 0, now - 86400000).exec();
+      } catch { /* best effort */ }
+    } else {
+      // CIE-017: Pipeline initial session persistence and 24h stats tracking
+      // in a single atomic roundtrip via multi() when supported.
+      try {
+        if (typeof redis.multi === 'function') {
+          const multi = redis.multi();
+          multi.set(`session:${sessionId}`, JSON.stringify(sessionData), {
+            EX: duration * 60,
+          });
+          multi.incr('stats:total_shares');
+          multi.zAdd('stats:shares_24h', { score: now, value: sessionId });
+          multi.zRemRangeByScore('stats:shares_24h', 0, now - 24 * 60 * 60 * 1000);
+          await multi.exec();
+        } else {
+          await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
+            EX: duration * 60,
+          });
+          await redis.incr('stats:total_shares');
+          await redis.zAdd('stats:shares_24h', { score: now, value: sessionId });
+          await redis.zRemRangeByScore('stats:shares_24h', 0, now - 24 * 60 * 60 * 1000);
+        }
+      } catch (e) {
+        console.error('Session write / stats update error:', e);
+        try {
+          await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
+            EX: duration * 60,
+          });
+        } catch (fallbackErr) {
+          console.error('Fallback session write error:', fallbackErr);
+        }
       }
     }
 
@@ -304,7 +333,7 @@ export default async function handler(
     }
 
     const country = (request.headers['x-vercel-ip-country'] as string) || 'unknown';
-    await captureTelemetryEvent(sessionId, 'web_live_share_session_started', {
+    if (!pair) await captureTelemetryEvent(sessionId, 'web_live_share_session_started', {
       sessionId,
       session_id: sessionId,
       username: sessionData.username,
@@ -316,13 +345,15 @@ export default async function handler(
 
     return response.status(200).json({
       sessionId,
+      ...binding,
       shareLink,
       expiresAt: sessionData.expiresAt,
       notifiedWatchersCount,
     });
   } catch (error) {
     if (sendAuthError(response, error)) return;
-    console.error('Error starting session:', error);
+    if (sendRedisError(response, error)) return;
+    console.error('Error starting session');
     return response.status(500).json({ error: 'Internal Server Error' });
   }
 }
