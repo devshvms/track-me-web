@@ -11,6 +11,7 @@
  * multi-member client before this ships; that pass is what validates this file.
  */
 
+import { endPairFromGroup } from '../track/paired-session';
 import { getStrictRedisClient } from '../redis';
 import {
   GroupMember,
@@ -575,6 +576,7 @@ export async function swapGroupState(
  * rather than by remembering to add each new key here.
  */
 export async function endGroup(record: GroupRecord): Promise<number> {
+  if (record.liveSessionId) return endPairFromGroup(record);
   const redis = await getStrictRedisClient();
   return redis.del(allGroupKeys(record.groupId, record.tokenHash, record.joinCode));
 }
@@ -604,10 +606,11 @@ end
 
 redis.call('HDEL', KEYS[2], ARGV[1])
 redis.call('HDEL', KEYS[4], ARGV[1])
+redis.call('HDEL', KEYS[5], ARGV[1])
 
 local remaining = redis.call('HLEN', KEYS[2])
 if remaining == 0 then
-  redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6])
+  redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7])
   return { 0, 0, 0 }
 end
 
@@ -625,7 +628,7 @@ return { 0, remaining, rev }
 `;
 
 export const LEAVE_SCRIPT: GroupScript = {
-  name: 'group:leave', body: LEAVE_SCRIPT_BODY, keys: 6, args: 1,
+  name: 'group:leave', body: LEAVE_SCRIPT_BODY, keys: 7, args: 1,
 };
 
 export interface LeaveResult {

@@ -1035,6 +1035,7 @@ async function postWithExec(
     const wrapper: any = {
       set: (...args: any[]) => { real.set(...args); return wrapper; },
       zCount: (...args: any[]) => { real.zCount(...args); return wrapper; },
+      eval: () => { assert.ok(paired); return wrapper; },
       hLen: (key: string) => {
         assert.ok(paired);
         assert.strictEqual(key, `group:${pair.groupId}:members`);

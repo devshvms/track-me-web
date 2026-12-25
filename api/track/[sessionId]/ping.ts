@@ -5,6 +5,24 @@ export const MAX_CONCURRENT_VIEWERS = parseInt(process.env.MAX_CONCURRENT_VIEWER
 export const STALE_VIEWER_WINDOW_MS = 40_000; // 40s prune cutoff (clients ping every 15s)
 export const MAX_VIEWER_ID_LENGTH = 128;
 
+// The stopped host summary remains readable. Never let a late ping recreate its presence set.
+// A single script also prevents simultaneous new viewers from racing the final slot.
+const ACTIVE_PING = `
+local session = redis.call('GET', KEYS[1])
+if not session then return -1 end
+local data = cjson.decode(session)
+if data.liveRide and data.status ~= 'active' then return -1 end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl == -2 or ttl == 0 then return -1 end
+redis.call('ZREMRANGEBYSCORE', KEYS[2], 0, ARGV[1])
+if not redis.call('ZSCORE', KEYS[2], ARGV[2]) and redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[3]) then
+  return -2
+end
+redis.call('ZADD', KEYS[2], ARGV[4], ARGV[2])
+redis.call('PEXPIRE', KEYS[2], ttl > 0 and ttl or 86400000)
+return redis.call('ZCARD', KEYS[2])
+`;
+
 export default async function handler(
   request: VercelRequest,
   response: VercelResponse,
@@ -34,6 +52,16 @@ export default async function handler(
     const now = Date.now();
     const cutoff = now - STALE_VIEWER_WINDOW_MS;
     
+    if (process.env.RX_LIVE_RIDE === 'true' && typeof redis.eval === 'function') {
+      const count = await redis.eval(ACTIVE_PING, {
+        keys: [`session:${cleanSessionId}`, viewersKey],
+        arguments: [String(cutoff), cleanViewerId, String(MAX_CONCURRENT_VIEWERS), String(now)],
+      });
+      if (count === -1) return response.status(404).json({ error: 'Session not found or expired' });
+      if (count === -2) return response.status(429).json({ error: 'Maximum concurrent viewers reached for this session.' });
+      return response.status(200).json({ success: true, viewers: count });
+    }
+
     let isExistingViewer: number | null = null;
     let currentViewerCount = 0;
 

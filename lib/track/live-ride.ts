@@ -10,7 +10,7 @@ interface Counts {
   exec(): Promise<unknown>;
 }
 
-function isActivity(value: unknown): value is Activity {
+export function isActivity(value: unknown): value is Activity {
   return activities.some(activity => activity === value);
 }
 
