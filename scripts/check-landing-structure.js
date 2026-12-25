@@ -36,6 +36,8 @@ requireText("App Store icon", landing, /assets\/store\/app-store-48\.png/);
 requireText("clickable Play Store handoff", landing, /<a[^>]*href="https:\/\/play\.google\.com\/store\/apps\/details\?id=in\.shvms\.trackme"[^>]*data-download-platform="android"/);
 requireText("clickable App Store handoff", landing, /<a[^>]*href="https:\/\/apps\.apple\.com\/app\/id6800161248"[^>]*data-download-platform="ios"/);
 requireText("compact Get the app CTA card", landing, /id="get-app"/);
+requireText("Phase 2 2027 Home & My 2026 recap hero copy", landing, /2027 World Home[\s\S]*My 2026 recap/);
+requireText("Phase 2 Live ride watch-or-join copy", landing, /watch or join/i);
 forbidText("stale New in 1.9.3 badges", landing, /New in 1\.9\.3/i);
 requireText("desktop QR handoff card", landing, /id="desktopQrCard"[\s\S]*https:\/\/trackme\.shvms\.in\/get\?utm_source=landing&amp;utm_medium=desktop_qr&amp;utm_campaign=homepage[\s\S]*id="desktopQrManualInput"/);
 requireText("landing CTA keepalive telemetry", landing, /keepalive:\s*true[\s\S]*cta_location/);
