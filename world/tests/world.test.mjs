@@ -116,8 +116,15 @@ test('bridge argument validators accept valid inputs and reject invalid argument
   assert.deepEqual(validateCameraArgs({ preset: 'bird' }), { preset: 'bird' });
   assert.throws(() => validateCameraArgs({ preset: 'orbit' }), RangeError);
 
-  assert.deepEqual(validateSnapshotArgs({ w: 800, h: 600 }), { w: 800, h: 600 });
+  assert.deepEqual(validateSnapshotArgs({ w: 800, h: 600 }), { w: 800, h: 600, checkpoint: undefined });
+  assert.deepEqual(validateSnapshotArgs({ w: 720, h: 900, checkpoint: null }), { w: 720, h: 900, checkpoint: undefined });
+  assert.deepEqual(validateSnapshotArgs({ w: 720, h: 900, checkpoint: ' lighthouse ' }), { w: 720, h: 900, checkpoint: 'lighthouse' });
+  assert.deepEqual(validateSnapshotArgs({ w: 720, h: 900, checkpoint: 5 }), { w: 720, h: 900, checkpoint: 5 });
   assert.throws(() => validateSnapshotArgs({ w: 0, h: 600 }), RangeError);
+  assert.throws(() => validateSnapshotArgs({ w: 720, h: 900, checkpoint: '   ' }), RangeError);
+  assert.throws(() => validateSnapshotArgs({ w: 720, h: 900, checkpoint: -1 }), RangeError);
+  assert.throws(() => validateSnapshotArgs({ w: 720, h: 900, checkpoint: 1.5 }), RangeError);
+  assert.throws(() => validateSnapshotArgs({ w: 720, h: 900, checkpoint: true }), TypeError);
 
   assert.deepEqual(validateReplayArgs({ fromMinutes: 10, toMinutes: 60 }), {
     fromMinutes: 10,
@@ -311,5 +318,55 @@ test('home camera frames You and next checkpoint flag clear of top HUD and botto
         `${w}x${h} m=${m} horizontal bounds out of safe zone: You=${youScr.xPct.toFixed(1)}% Next=${nextScr.xPct.toFixed(1)}%`
       );
     }
+  }
+});
+
+test('camera frameCheckpoint centers the checkpoint with sky in the top fifth and restores exact state (TASK-458)', () => {
+  const trail = createTrailSystem(null, checkpointsData);
+  const project = (vec, cam) => {
+    const c = vec.clone().project(cam);
+    return { xPct: (c.x + 1) * 50, yPct: (1 - c.y) * 50 };
+  };
+
+  for (const [w, h, fov] of [[720, 900, 58], [640, 360, 42]]) {
+    const cam = new THREE.PerspectiveCamera(fov, w / h, 1, 12000);
+    const camSys = createCameraSystem(null, cam, trail, () => ({ minutes: 1400, nextIndex: 12 }));
+    camSys.setReduceMotion(true);
+    camSys.setPreset('home');
+    camSys.update(0, 1400);
+    cam.updateMatrixWorld();
+
+    const saved = camSys.getState();
+    for (const id of ['marina', 'lighthouse', 'sunflower', 'fort', 'summit']) {
+      const cp = trail.cps.find((c) => c.id === id);
+      assert.ok(cp, `Missing checkpoint ${id}`);
+      const framed = camSys.frameCheckpoint(cp, fov);
+      const cpScr = project(framed.target, cam);
+      assert.ok(Math.abs(cpScr.xPct - 50) < 0.5, `${id} ${w}x${h} x=${cpScr.xPct.toFixed(2)}% not centered`);
+      assert.ok(Math.abs(cpScr.yPct - 50) < 0.5, `${id} ${w}x${h} y=${cpScr.yPct.toFixed(2)}% not centered`);
+
+      // Flat horizon ray at target elevation along camera horizontal forward should project near top 20%.
+      const fwdX = -Math.sin(framed.yaw);
+      const fwdZ = -Math.cos(framed.yaw);
+      const horizonPt = new THREE.Vector3(
+        cam.position.x + fwdX * 8000,
+        cam.position.y,
+        cam.position.z + fwdZ * 8000
+      );
+      const hScr = project(horizonPt, cam);
+      assert.ok(
+        hScr.yPct >= 14 && hScr.yPct <= 27,
+        `${id} ${w}x${h} horizon y=${hScr.yPct.toFixed(1)}% outside sky-top-fifth band (14–27%)`
+      );
+    }
+
+    camSys.restoreState(saved);
+    assert.equal(camSys.cam.preset, saved.preset);
+    assert.equal(camSys.cam.follow, saved.follow);
+    assert.equal(camSys.cam.yaw, saved.yaw);
+    assert.equal(camSys.cam.pitch, saved.pitch);
+    assert.equal(camSys.cam.dist, saved.dist);
+    assert.ok(cam.position.distanceTo(saved.position) < 1e-6);
+    assert.ok(camSys.cam.target.distanceTo(saved.target) < 1e-6);
   }
 });
