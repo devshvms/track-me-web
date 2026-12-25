@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node scripts/write-firebase-config.js && node scripts/write-posthog-config.js",
     "build:world": "node world/build.mjs",
+    "render:fallback": "node world/scripts/render-fallback.mjs",
     "test": "npm run check:theme && npm run check:landing && npm run check:group-page && npm run test:unit",
     "check:theme": "node scripts/check-theme-contrast.js",
     "check:landing": "node scripts/check-landing-structure.js",

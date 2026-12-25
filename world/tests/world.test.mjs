@@ -8,7 +8,7 @@ import { evaluateProgress, computeCrossings, computeCairnMinutes } from '../src/
 import { createTrailSystem } from '../src/trail.js';
 import { createCameraSystem } from '../src/camera.js';
 import { buildSeaGeometry } from '../src/terrain.js';
-import { coastZ } from '../src/math.js';
+import { SEASON, coastZ, seasonKey } from '../src/math.js';
 import {
   validateInitArgs,
   validateProgressArgs,
@@ -186,5 +186,81 @@ test('buildSeaGeometry has no vertices north of coastZ(x) - 15 and faces +Y', ()
     assert.equal(y, 0);
     assert.ok(z >= coastZ(x) - 15 - 1e-4, `sea vertex (${x}, ${z}) extends north of coastZ-15`);
     assert.ok(nor[i + 1] > 0.999, `expected +Y normal, got ${nor[i + 1]}`);
+  }
+});
+
+function readWebpDimensions(buf) {
+  assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(buf.subarray(8, 12).toString('ascii'), 'WEBP');
+  const chunk = buf.subarray(12, 16).toString('ascii');
+  if (chunk === 'VP8 ') {
+    return {
+      width: buf.readUInt16LE(26) & 0x3fff,
+      height: buf.readUInt16LE(28) & 0x3fff,
+    };
+  }
+  if (chunk === 'VP8L') {
+    const bits = buf.readUInt32LE(21);
+    return {
+      width: (bits & 0x3fff) + 1,
+      height: ((bits >> 14) & 0x3fff) + 1,
+    };
+  }
+  if (chunk === 'VP8X') {
+    return {
+      width: 1 + buf.readUIntLE(24, 3),
+      height: 1 + buf.readUIntLE(27, 3),
+    };
+  }
+  throw new Error(`Unsupported WebP chunk: ${chunk}`);
+}
+
+test('world fallback frames and manifest match SEASON table, sizes, and bundle budget (TASK-459)', () => {
+  const fallbackRoot = path.resolve(__dirname, '../fallback');
+  const expectedSeasons = Object.keys(SEASON);
+  const targets = [
+    { name: 'android', width: 1080, height: 1920 },
+    { name: 'ios', width: 1290, height: 2796 },
+  ];
+
+  for (const target of targets) {
+    const dir = path.join(fallbackRoot, target.name);
+    const manifestPath = path.join(dir, 'fallback-manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+    assert.equal(manifest.version, 1);
+    assert.equal(manifest.camera, 'home');
+    assert.equal(manifest.defaultCountry, 'ZZ');
+    assert.deepEqual(manifest.size, { width: target.width, height: target.height });
+    assert.deepEqual(manifest.seasons, expectedSeasons);
+    assert.deepEqual(manifest.dayBounds, {
+      default: { sunriseHour: 5.8, sunsetHour: 18.7 },
+      winter: { sunriseHour: 6.8, sunsetHour: 17.6 },
+    });
+
+    for (const country of ['IN', 'BR', 'PH', 'ID', 'ZZ']) {
+      assert.equal(manifest.countries[country].length, 12);
+      for (let m = 0; m < 12; m++) {
+        assert.equal(manifest.countries[country][m], seasonKey(country, m, 'auto'));
+      }
+    }
+
+    let totalBytes = fs.statSync(manifestPath).size;
+    for (const seasonId of expectedSeasons) {
+      for (const slot of ['day', 'night']) {
+        const filename = manifest.frames[seasonId][slot];
+        assert.equal(filename, `${seasonId}-${slot}.webp`);
+        const filePath = path.join(dir, filename);
+        const buf = fs.readFileSync(filePath);
+        totalBytes += buf.length;
+        const dims = readWebpDimensions(buf);
+        assert.deepEqual(dims, { width: target.width, height: target.height });
+      }
+    }
+
+    assert.ok(
+      totalBytes <= 1_300_000,
+      `${target.name} fallback total ${totalBytes} bytes exceeds 1,300,000 budget ceiling (must leave headroom for 146 KB world bundle within 1.5 MB)`
+    );
   }
 });
