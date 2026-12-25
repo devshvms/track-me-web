@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
 
 import { evaluateProgress, computeCrossings, computeCairnMinutes } from '../src/progress.js';
 import { createTrailSystem } from '../src/trail.js';
 import { createCameraSystem } from '../src/camera.js';
 import { buildSeaGeometry } from '../src/terrain.js';
-import { SEASON, coastZ, seasonKey } from '../src/math.js';
+import { H, SEASON, coastZ, seasonKey } from '../src/math.js';
 import {
   validateInitArgs,
   validateProgressArgs,
@@ -262,5 +263,53 @@ test('world fallback frames and manifest match SEASON table, sizes, and bundle b
       totalBytes <= 1_300_000,
       `${target.name} fallback total ${totalBytes} bytes exceeds 1,300,000 budget ceiling (must leave headroom for 146 KB world bundle within 1.5 MB)`
     );
+  }
+});
+
+test('home camera frames You and next checkpoint flag clear of top HUD and bottom cards on phone viewports', () => {
+  const trail = createTrailSystem(null, checkpointsData);
+  const project = (vec, cam) => {
+    const c = vec.clone().project(cam);
+    return { xPct: (c.x + 1) * 50, yPct: (1 - c.y) * 50 };
+  };
+
+  for (const [w, h] of [[360, 640], [430, 932]]) {
+    const cam = new THREE.PerspectiveCamera(58, w / h, 1, 12000);
+    // Test both single-frame reduceMotion fallback (minutes=0) and steady-state live frames
+    for (const m of [0, 15, 150, 1400]) {
+      const camSys = createCameraSystem(null, cam, trail, (mm = m) => ({
+        ...evaluateProgress(checkpointsData, mm),
+        nextIndex: checkpointsData.checkpoints.findIndex((c) => c.minutes > mm),
+      }));
+      camSys.setReduceMotion(true);
+      camSys.setPreset('home');
+      camSys.update(0, m);
+      cam.updateMatrixWorld();
+
+      const youPos = trail.pointAt(trail.alongForMinutes(m));
+      const youScr = project(youPos, cam);
+      const nextIdx = checkpointsData.checkpoints.findIndex((c) => c.minutes > m);
+      const fal = trail.cpAlong[nextIdx];
+      const fp = trail.pointAt(fal);
+      const fp2 = trail.pointAt(fal + 4);
+      const fl = Math.hypot(fp2.x - fp.x, fp2.z - fp.z) || 1;
+      const fx = fp.x + (-(fp2.z - fp.z) / fl) * 6;
+      const fz = fp.z + ((fp2.x - fp.x) / fl) * 6;
+      const nextFlagBase = new THREE.Vector3(fx, H(fx, fz), fz);
+      const nextScr = project(nextFlagBase, cam);
+
+      assert.ok(
+        youScr.yPct >= 44 && youScr.yPct <= 52,
+        `${w}x${h} m=${m} You y=${youScr.yPct.toFixed(1)}% outside 44–52% safe center band`
+      );
+      assert.ok(
+        nextScr.yPct >= 38 && nextScr.yPct <= 52,
+        `${w}x${h} m=${m} Next y=${nextScr.yPct.toFixed(1)}% outside 38–52% clear of top HUD & bottom cards`
+      );
+      assert.ok(
+        youScr.xPct >= 25 && youScr.xPct <= 75 && nextScr.xPct >= 25 && nextScr.xPct <= 80,
+        `${w}x${h} m=${m} horizontal bounds out of safe zone: You=${youScr.xPct.toFixed(1)}% Next=${nextScr.xPct.toFixed(1)}%`
+      );
+    }
   }
 });
