@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Record walks, runs, rides, and drives offline. Share route cards, recap videos, or one Live ride link friends can watch in a browser or join in TrackMe.">
+    <meta name="description" content="Record walks, runs, rides, and drives offline with GPS. Share clean route cards, weekly, monthly, or year-end recap videos, or one Live ride link friends can watch or join. No ads, no account needed to record.">
     <meta name="theme-color" content="#12161c">
     <meta property="og:type" content="website">
     <meta property="og:title" content="TrackMe | Offline Route Recorder, Recap Videos &amp; Live Ride">
-    <meta property="og:description" content="Record walks, runs, rides, and drives offline. Share route cards, recap videos, or one Live ride link friends can watch in a browser or join in TrackMe.">
+    <meta property="og:description" content="Record walks, runs, rides, and drives offline. Share clean route cards, weekly, monthly, or year-end recap videos, or one Live ride link friends can watch in a browser or join in TrackMe.">
     <meta property="og:url" content="https://trackme.shvms.in/">
     <meta property="og:image" content="https://trackme.shvms.in/assets/trackme-social-card.png">
     <meta property="og:image:width" content="1200">
@@ -20,13 +20,16 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="TrackMe | Offline Route Recorder, Recap Videos &amp; Live Ride">
-    <meta name="twitter:description" content="Record walks, runs, rides, and drives offline. Share route cards, recap videos, or one Live ride link friends can watch in a browser or join in TrackMe.">
+    <meta name="twitter:description" content="Record walks, runs, rides, and drives offline. Share clean route cards, weekly, monthly, or year-end recap videos, or one Live ride link friends can watch in a browser or join in TrackMe.">
     <title>TrackMe — Offline GPS Route Recorder, Recap Videos &amp; Live Ride</title>
     <script>
         (function () {
-            var cutoff = new Date(2027, 0, 16, 0, 0, 0);
-            if (Date.now() >= cutoff.getTime()) {
+            var now = Date.now();
+            if (now >= new Date(2027, 0, 16, 0, 0, 0).getTime()) {
                 document.documentElement.setAttribute('data-theme', 'evergreen');
+            }
+            if (now >= new Date(2027, 1, 1, 0, 0, 0).getTime()) {
+                document.documentElement.setAttribute('data-recap-2026', 'ended');
             }
         })();
     </script>
@@ -78,7 +81,7 @@
             "Offline GPS route and distance recording",
             "2027 World Home progress trail with instant 2026 | 2027 view toggle",
             "1-tap activity modes (Walk, Run, Bike, Moto, Drive, Auto)",
-            "Weekly, monthly & My 2026 recap videos and privacy-first route cards (place names off by default)",
+            "Weekly, monthly & year-end recap videos and privacy-first route cards (place names off by default)",
             "1-tap Live ride link so friends can watch in a browser or join in TrackMe, plus Trusted Contact alerts",
             "Hands-free Auto-Stop and GPX import/export"
           ]
@@ -99,7 +102,7 @@
               "name": "How does Live ride work, and do friends need the app to watch or join?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Start a Live ride from the start sheet or an active trip and share one link. Friends can watch your live path, speed, and counts in any web browser with no app and no account required — or tap Open in TrackMe to join and ride along in the app. When you stop at a light, viewers see a clean paused indicator instead of GPS drift."
+                "text": "Start a Live ride from the start sheet or an active trip and share one link. Friends can watch your live path, speed, and see who’s riding and watching in any web browser with no app and no account required — or tap Open in TrackMe to join and ride along in the app. When you stop at a light, viewers see a clean paused indicator instead of GPS drift."
               }
             },
             {
@@ -165,7 +168,7 @@
                         <span class="eyebrow-evergreen">Walk &middot; Run &middot; Ride &middot; Drive &middot; Offline</span>
                     </p>
                     <h1 id="hero-title">Record every km offline. Share the route, not your address.</h1>
-                    <p class="hero-lede">Track your route and distance on walks, runs, rides, and drives with zero signal. Explore your 2027 World Home, turn trips into a route card or your My 2026 recap video, or share one Live ride link so friends can watch or join.</p>
+                    <p class="hero-lede">Track your route and distance on walks, runs, rides, and drives with zero signal. Explore your 2027 World Home, turn trips into a route card or <span class="recap-year-2026">your My 2026</span><span class="recap-year-evergreen">weekly, monthly &amp; year-end</span> recap video, or share one Live ride link so friends can watch or join.</p>
                     <div class="hero-actions">
                         <a class="store-cta download-cta" href="https://play.google.com/store/apps/details?id=in.shvms.trackme" target="_blank" rel="noreferrer" data-download-platform="android">
                             <img src="/assets/store/google-play-48.png" width="30" height="30" alt="" aria-hidden="true">
@@ -199,7 +202,7 @@
                 </div>
                 <div class="hero-shot">
                     <div class="hero-shot-glow" aria-hidden="true"></div>
-                    <img src="/assets/showcase/hero.webp" width="1240" height="1120" fetchpriority="high" decoding="async" alt="TrackMe on mobile showing the My 2026 recap video preview alongside the 2027 World Home progress trail">
+                    <img src="/assets/showcase/hero.webp" width="1240" height="1120" fetchpriority="high" decoding="async" alt="TrackMe showing a recap video preview with place names and country label turned off alongside the 2027 World Home progress trail">
                     <div class="hero-shot-tags" aria-hidden="true">
                         <span class="hero-tag"><i class="tag-dot"></i>Records offline</span>
                         <span class="hero-tag">Live ride: watch or join</span>
@@ -228,8 +231,8 @@
                         <span class="feature-number">02</span>
                         <span class="feature-badge">Recap &amp; Cards</span>
                     </div>
-                    <h3>Clean route cards &amp; My 2026 recap</h3>
-                    <p>Turn finished trips into a share-ready route card, or build a weekly, monthly, or My 2026 recap video on your phone. Place names stay hidden by default unless you choose to include them.</p>
+                    <h3>Clean route cards &amp; <span class="recap-year-2026">My 2026 recap</span><span class="recap-year-evergreen">recap videos</span></h3>
+                    <p>Turn finished trips into a share-ready route card, or build a weekly, monthly, or <span class="recap-year-2026">My 2026</span><span class="recap-year-evergreen">year-end</span> recap video on your phone. Place names stay hidden by default unless you choose to include them.</p>
                 </article>
                 <article class="feature-item">
                     <div class="feature-top">
@@ -331,7 +334,7 @@
             <div class="section-heading"><p class="eyebrow">Questions, answered simply</p><h2 id="support-title">Everything you need to know before heading out.</h2><p>Quick answers in plain language. For account help, sign in below or <a class="text-link" href="mailto:dev.shvms@gmail.com">email support</a>.</p></div>
             <div class="faq-list">
                 <details><summary>What works without internet or an account?</summary><p>All of your personal tracking does. You can record walks, runs, bike rides, motorcycle rides, and car drives with zero cell signal and no account &mdash; your route, speed, distance, duration, and elevation stay on your phone. Hands-free Auto-Stop, history charts, GPX import/export, route share cards, and the 2027 World Home also work completely offline.</p></details>
-                <details><summary>How does Live ride work, and do friends need the app to watch or join?</summary><p>Start a Live ride from the start sheet or an active trip and share one link. Friends can watch your live path, speed, and counts in any web browser with no app and no account required &mdash; or tap Open in TrackMe to join and ride along in the app. When you stop at a light, viewers see a clean paused indicator instead of GPS drift.</p></details>
+                <details><summary>How does Live ride work, and do friends need the app to watch or join?</summary><p>Start a Live ride from the start sheet or an active trip and share one link. Friends can watch your live path, speed, and see who&rsquo;s riding and watching in any web browser with no app and no account required &mdash; or tap Open in TrackMe to join and ride along in the app. When you stop at a light, viewers see a clean paused indicator instead of GPS drift.</p></details>
                 <details><summary>What are Trusted Contacts, and do you read my phone&rsquo;s address book?</summary><p>Never &mdash; TrackMe never asks for your phone&rsquo;s contacts permission. You can connect up to 5 family members or close friends using a private one-time invite link. Once connected, turning on Live Share can notify them automatically so you do not need to copy and paste links before heading out.</p></details>
                 <details><summary>How does hands-free Auto-Stop work?</summary><p>Turn on Continuous Trip Tracking in Settings &rarr; Advanced Settings. When you stay indoors for your chosen window (5, 10, 15, or 30 minutes), TrackMe automatically ends the trip and trims out idle indoor time. On iPhone, it can also wait in low-power standby for up to 2 hours to auto-start your return trip; on Android, location stops as soon as the trip ends.</p></details>
                 <details><summary>Can I export my trips, delete my data, or contact support?</summary><p>Yes. Export any trip as a standard GPX file from the app, download a full ZIP archive of your cloud data or permanently delete your account from the Account section below, or email TrackMe support anytime.</p></details>

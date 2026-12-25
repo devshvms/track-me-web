@@ -20,6 +20,8 @@ function forbidText(name, document, pattern) {
 requireText("dependency-free landing controls", landing, /app\.js/);
 requireText("New Year 2027 seasonal theme hook", landing, /data-theme="ny2027"/);
 requireText("automatic 16 Jan 2027 evergreen cutoff", landing, /new Date\(2027,\s*0,\s*16/);
+requireText("automatic 1 Feb 2027 My 2026 recap cutoff", landing, /new Date\(2027,\s*1,\s*1/);
+requireText("recap fallback after Feb 1 cutoff", landing, /recap-year-evergreen/);
 requireText("legacy emergency purge in app.js", app, /emergency_config[\s\S]*emergency_logs/);
 forbidText("internal-testing claim", landing, /internal test/i);
 forbidText("not-yet-available release badge", landing, /status-label status-coming/);
