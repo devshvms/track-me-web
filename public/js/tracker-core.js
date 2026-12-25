@@ -18,6 +18,14 @@
 
   const PREFERRED_UNITS_STORAGE_KEY = 'trackme_preferred_units';
   const VALID_SESSION_ID_REGEX = /^[A-Za-z0-9_-]{4,128}$/;
+  const INVITE_TOKEN_REGEX = /^[A-Za-z0-9_-]{22}$/;
+  const LIVE_RIDE_ACTIVITY_MAP = {
+    walk: { activity: 'walk', noun: 'live walk', presentParticiple: 'walking', pillLabel: 'Live walk' },
+    run: { activity: 'run', noun: 'live run', presentParticiple: 'running', pillLabel: 'Live run' },
+    cycle: { activity: 'cycle', noun: 'live ride', presentParticiple: 'riding', pillLabel: 'Live ride' },
+    bike: { activity: 'bike', noun: 'live ride', presentParticiple: 'riding', pillLabel: 'Live ride' },
+    car: { activity: 'car', noun: 'live drive', presentParticiple: 'driving', pillLabel: 'Live drive' },
+  };
   const CAMERA_DEADBAND_METERS = 3.0;
   const COMPASS_BEARING_DEADBAND_DEGREES = 3.0;
   const SMART_BANNER_DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -421,7 +429,66 @@
     return 'desktop';
   }
 
-  function buildNativeDeepLink(sessionId, riderName, watcherCode) {
+  function isValidInviteToken(token) {
+    return typeof token === 'string' && INVITE_TOKEN_REGEX.test(token.trim());
+  }
+
+  function extractValidInviteToken(rawHashOrToken) {
+    if (!rawHashOrToken || typeof rawHashOrToken !== 'string') return '';
+    const candidate = rawHashOrToken.startsWith('#') ? rawHashOrToken.slice(1).trim() : rawHashOrToken.trim();
+    return INVITE_TOKEN_REGEX.test(candidate) ? candidate : '';
+  }
+
+  function stripUrlFragment(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    return rawUrl.split('#')[0];
+  }
+
+  function getLiveRideActivityCopy(rawActivity) {
+    const key = typeof rawActivity === 'string' ? rawActivity.trim().toLowerCase() : '';
+    return LIVE_RIDE_ACTIVITY_MAP[key] || LIVE_RIDE_ACTIVITY_MAP.cycle;
+  }
+
+  function sanitizeLiveRideMetadata(rawLiveRide) {
+    if (!rawLiveRide || typeof rawLiveRide !== 'object' || Array.isArray(rawLiveRide)) return null;
+    const rawActivity = typeof rawLiveRide.activity === 'string' ? rawLiveRide.activity.trim().toLowerCase() : '';
+    if (!rawActivity) return null;
+    const copy = getLiveRideActivityCopy(rawActivity);
+    const riders = typeof rawLiveRide.riders === 'number' && Number.isSafeInteger(rawLiveRide.riders) && rawLiveRide.riders >= 1
+      ? rawLiveRide.riders
+      : null;
+    const watchers = typeof rawLiveRide.watchers === 'number' && Number.isSafeInteger(rawLiveRide.watchers) && rawLiveRide.watchers >= 0
+      ? rawLiveRide.watchers
+      : null;
+    return {
+      activity: copy.activity,
+      noun: copy.noun,
+      presentParticiple: copy.presentParticiple,
+      pillLabel: copy.pillLabel,
+      riders,
+      watchers,
+    };
+  }
+
+  function formatLiveRideCounts(rawLiveRide) {
+    const meta = sanitizeLiveRideMetadata(rawLiveRide);
+    if (!meta) return null;
+    const ridersPart = meta.riders !== null ? `${meta.riders} ${meta.presentParticiple}` : null;
+    const watchersPart = meta.watchers !== null ? `${meta.watchers} watching` : null;
+    if (ridersPart && watchersPart) return `${ridersPart} · ${watchersPart}`;
+    return ridersPart || watchersPart || null;
+  }
+
+  function countBucket(count) {
+    if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return 'unknown';
+    if (count === 0) return '0';
+    if (count === 1) return '1';
+    if (count <= 3) return '2_3';
+    if (count <= 5) return '4_5';
+    return '6_plus';
+  }
+
+  function buildNativeDeepLink(sessionId, riderName, watcherCode, inviteToken) {
     const isWatcher = sessionId === 'watcher';
     if (!isWatcher && !isValidSessionId(sessionId)) return '';
     const cleanSession = encodeURIComponent(sessionId.trim());
@@ -431,15 +498,17 @@
       return `trackme://live/watcher?code=${codeParam}&inviterName=${encodeURIComponent(inviterName)}`;
     }
     const cleanName = (riderName || '').trim().slice(0, 60);
+    const validToken = !isWatcher ? extractValidInviteToken(inviteToken) : '';
+    const fragment = validToken ? `#${validToken}` : '';
     if (cleanName) {
-      return `trackme://live/${cleanSession}?name=${encodeURIComponent(cleanName)}`;
+      return `trackme://live/${cleanSession}?name=${encodeURIComponent(cleanName)}${fragment}`;
     }
-    return `trackme://live/${cleanSession}`;
+    return `trackme://live/${cleanSession}${fragment}`;
   }
 
   const MIN_WATCHER_INVITE_APP_VERSION = '1.9.3';
 
-  function buildAndroidIntentUrl(sessionId, riderName, fallbackUrl, watcherCode) {
+  function buildAndroidIntentUrl(sessionId, riderName, fallbackUrl, watcherCode, inviteToken) {
     const fb = fallbackUrl !== undefined ? fallbackUrl : STORE_URLS.android;
     const isWatcher = sessionId === 'watcher';
     if (!isWatcher && !isValidSessionId(sessionId)) return fb;
@@ -452,7 +521,9 @@
     }
     const query = cleanName ? `?name=${encodeURIComponent(cleanName)}` : '';
     const path = `/live/${cleanSession}${query}`;
-    return `intent://trackme.shvms.in${path}#Intent;scheme=https;package=in.shvms.trackme;S.browser_fallback_url=${encodeURIComponent(fb)};end`;
+    const validToken = extractValidInviteToken(inviteToken);
+    const tokenExtra = validToken ? `S.token=${encodeURIComponent(validToken)};` : '';
+    return `intent://trackme.shvms.in${path}#Intent;scheme=https;package=in.shvms.trackme;${tokenExtra}S.browser_fallback_url=${encodeURIComponent(fb)};end`;
   }
 
   function buildWatcherVersionNotice(inviterName) {
@@ -485,8 +556,8 @@
     const isWatcher = options.sessionId === 'watcher';
     const isValid = isValidSessionId(options.sessionId) || isWatcher;
     const deepLinkUrl = platform === 'android'
-      ? buildAndroidIntentUrl(options.sessionId, options.riderName, undefined, options.watcherCode)
-      : buildNativeDeepLink(options.sessionId, options.riderName, options.watcherCode);
+      ? buildAndroidIntentUrl(options.sessionId, options.riderName, undefined, options.watcherCode, options.inviteToken)
+      : buildNativeDeepLink(options.sessionId, options.riderName, options.watcherCode, options.inviteToken);
     const storeUrl = buildStoreUrl(platform);
     const riderClean = (options.riderName || '').trim();
     const title = isWatcher
@@ -847,6 +918,13 @@
     shouldUpdateContinuousHeading,
     parseLiveSessionPath,
     isValidSessionId,
+    isValidInviteToken,
+    extractValidInviteToken,
+    stripUrlFragment,
+    getLiveRideActivityCopy,
+    sanitizeLiveRideMetadata,
+    formatLiveRideCounts,
+    countBucket,
     detectPlatform,
     MIN_WATCHER_INVITE_APP_VERSION,
     buildNativeDeepLink,

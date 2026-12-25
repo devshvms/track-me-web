@@ -37,8 +37,10 @@ function extractInlineTrackerScript(html: string): string {
 function runTrackerInSandbox(options: {
   pathname: string;
   search: string;
+  hash?: string;
   userAgent?: string;
   share?: (payload: { title?: string; text?: string; url?: string }) => Promise<void>;
+  locationPayload?: Record<string, any> | null;
 }) {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
   const scriptSrc = extractInlineTrackerScript(html);
@@ -55,9 +57,14 @@ function runTrackerInSandbox(options: {
         innerText: '',
         textContent: '',
         className: '',
+        children: [] as any[],
         style: {} as Record<string, string>,
         dataset: {} as Record<string, string>,
         listeners: {} as Record<string, Function[]>,
+        replaceChildren(...nodes: any[]) {
+          this.children = nodes;
+          this.textContent = nodes.map((n) => n?.textContent || '').join('');
+        },
         classList: {
           add(c: string) { classes.add(c); },
           remove(c: string) { classes.delete(c); },
@@ -87,26 +94,46 @@ function runTrackerInSandbox(options: {
   for (const id of [
     'smartAppBanner', 'ogTitle', 'twTitle', 'ogDesc', 'twDesc', 'ogUrl',
     'unitToggleBtn', 'statusText', 'detailsText', 'userName', 'userNameText',
-    'openAppBtn', 'smartBanner', 'smartBannerClose', 'smartBannerTitle',
-    'smartBannerCta', 'getApp', 'getAppCopy',
+    'openAppBtn', 'smartBanner', 'smartBannerClose', 'smartBannerTitle', 'smartBannerSub',
+    'smartBannerCta', 'getApp', 'getAppCopy', 'liveRideMetaRow', 'liveRideActivityPill',
+    'liveRideCountsText', 'destinationBadge', 'destinationText', 'deadlineBadge', 'deadlineText',
+    'mapControls', 'followBtn', 'followBtnLabel', 'fitRouteBtn', 'directionsBtn', 'shareBtn',
+    'powerSaveContainer', 'lowBatteryContainer', 'lowBatteryText', 'staleSignalContainer',
+    'pausedStatusContainer', 'connectionRetryBtn',
   ]) {
     ensureElement(id);
   }
 
   const telemetryEvents: any[] = [];
+  const fetchedUrls: string[] = [];
   const docListeners = new Set<string>();
   const bodyClasses = new Set<string>();
+  const hashVal = options.hash || '';
   const sandboxWindow: any = {
     location: {
       origin: 'https://trackme.shvms.in',
       pathname: options.pathname,
       search: options.search,
-      href: `https://trackme.shvms.in${options.pathname}${options.search}`,
+      hash: hashVal,
+      href: `https://trackme.shvms.in${options.pathname}${options.search}${hashVal}`,
     },
     addEventListener() {},
     matchMedia() { return { matches: false }; },
     isSecureContext: false,
   };
+  const makeFakeEl = (tag: string) => ({
+    tagName: tag,
+    children: [] as any[],
+    textContent: '',
+    innerHTML: '',
+    className: '',
+    style: {} as Record<string, string>,
+    setAttribute() {},
+    addEventListener() {},
+    appendChild(child: any) { this.children.push(child); },
+    querySelector() { return null; },
+  });
+  const markersCreated: any[] = [];
   const sandbox: any = {
     TrackCore,
     URLSearchParams,
@@ -123,6 +150,7 @@ function runTrackerInSandbox(options: {
     decodeURIComponent,
     parseInt,
     parseFloat,
+    performance: { timeOrigin: Date.now(), now: () => 50 },
     setTimeout: () => 1,
     clearTimeout: () => {},
     setInterval: () => 1,
@@ -131,7 +159,7 @@ function runTrackerInSandbox(options: {
     window: sandboxWindow,
     navigator: {
       userAgent: options.userAgent || 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
-      platform: 'iPhone',
+      platform: /Android|Mac/.test(options.userAgent || '') ? 'Linux' : 'iPhone',
       maxTouchPoints: 5,
       languages: ['en-US'],
       language: 'en-US',
@@ -149,9 +177,30 @@ function runTrackerInSandbox(options: {
       tileLayer() {
         return { on() {}, addTo() {} };
       },
+      divIcon(cfg: any) { return cfg; },
+      latLngBounds() { return {}; },
+      polyline() {
+        return { addTo() { return this; }, setLatLngs() {} };
+      },
+      marker(pos: any, cfg: any) {
+        const m = {
+          pos,
+          cfg,
+          addTo() { markersCreated.push(m); return m; },
+          setLatLng(p: any) { m.pos = p; },
+          bindPopup() { return m; },
+          setPopupContent() {},
+          getElement() { return null; },
+        };
+        return m;
+      },
       map() {
         return {
           setView() { return this; },
+          fitBounds() { return this; },
+          panTo() {},
+          distance() { return 0; },
+          getCenter() { return { lat: 12.97, lng: 77.59 }; },
           on() { return this; },
           getZoom() { return 15; },
           removeLayer() {},
@@ -168,16 +217,32 @@ function runTrackerInSandbox(options: {
         classList: {
           add(c: string) { bodyClasses.add(c); },
           remove(c: string) { bodyClasses.delete(c); },
+          toggle(c: string, force?: boolean) {
+            if (force === undefined) {
+              if (bodyClasses.has(c)) bodyClasses.delete(c); else bodyClasses.add(c);
+            } else if (force) {
+              bodyClasses.add(c);
+            } else {
+              bodyClasses.delete(c);
+            }
+          },
           contains(c: string) { return bodyClasses.has(c); },
         },
       },
+      createElement: (tag: string) => makeFakeEl(tag),
+      createElementNS: (_ns: string, tag: string) => makeFakeEl(tag),
+      createTextNode: (text: string) => ({ textContent: text }),
       getElementById: (id: string) => ensureElement(id),
       querySelectorAll: () => [],
       addEventListener: (ev: string) => { docListeners.add(ev); },
     },
     fetch: (url: string, init?: any) => {
+      fetchedUrls.push(String(url));
+      if (String(url).includes('/location') && options.locationPayload) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => options.locationPayload });
+      }
       telemetryEvents.push({ url, init });
-      return Promise.resolve({ ok: true, json: async () => ({}) });
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
     },
   };
   sandbox.globalThis = sandbox;
@@ -185,7 +250,7 @@ function runTrackerInSandbox(options: {
   sandboxWindow.fetch = sandbox.fetch;
 
   vm.runInNewContext(scriptSrc, sandbox);
-  return { elements, telemetryEvents, sandbox };
+  return { elements, telemetryEvents, fetchedUrls, markersCreated, bodyClasses, sandbox };
 }
 
 test('Viewer wait sends only one anonymous bucket and ignores paused anchors', () => {
@@ -391,6 +456,164 @@ test('tracker.html renders greyed-out paused circle marker without heading cone 
   const movingSvg: string = ctx.buildHeadingConeSvg(true, false);
   assert.ok(movingSvg.includes('#00e5ff'), 'moving marker keeps active cyan fill');
   assert.ok(movingSvg.includes('<polygon'), 'moving marker renders heading arrow');
+});
+
+test('TrackCore formats paired Live ride activities, counts, and hides unknowns (TASK-471)', () => {
+  assert.strictEqual(TrackCore.getLiveRideActivityCopy('walk').noun, 'live walk');
+  assert.strictEqual(TrackCore.getLiveRideActivityCopy('run').noun, 'live run');
+  assert.strictEqual(TrackCore.getLiveRideActivityCopy('cycle').noun, 'live ride');
+  assert.strictEqual(TrackCore.getLiveRideActivityCopy('bike').noun, 'live ride');
+  assert.strictEqual(TrackCore.getLiveRideActivityCopy('car').noun, 'live drive');
+
+  assert.strictEqual(
+    TrackCore.formatLiveRideCounts({ activity: 'walk', riders: 2, watchers: 3 }),
+    '2 walking · 3 watching',
+  );
+  assert.strictEqual(
+    TrackCore.formatLiveRideCounts({ activity: 'bike', riders: 2, watchers: 4 }),
+    '2 riding · 4 watching',
+  );
+  assert.strictEqual(
+    TrackCore.formatLiveRideCounts({ activity: 'car', riders: 1, watchers: null }),
+    '1 driving',
+  );
+  assert.strictEqual(
+    TrackCore.formatLiveRideCounts({ activity: 'run', riders: null, watchers: 5 }),
+    '5 watching',
+  );
+  assert.strictEqual(
+    TrackCore.formatLiveRideCounts({ activity: 'walk', riders: null, watchers: null }),
+    null,
+  );
+});
+
+test('TASK-471 tracker.html shows host-only Live ride UI, activity & counts, Open in TrackMe to join, and keeps valid fragment only for native links', async () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
+  assert.ok(html.includes('<meta name="referrer" content="no-referrer">'), 'tracker.html must include no-referrer meta');
+
+  const validToken = 'AbCdEfGhIjKlMnOpQrStUv';
+  const livePayload = {
+    username: 'Alex',
+    status: 'active',
+    startedAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+    path: [[12.9716, 77.5946], [12.9816, 77.6046]],
+    lastLocation: {
+      lat: 12.9816,
+      lng: 77.6046,
+      speed: 22,
+      batteryLevel: 88,
+      timestamp: new Date().toISOString(),
+    },
+    liveRide: {
+      activity: 'bike',
+      riders: 2,
+      watchers: 4,
+    },
+  };
+
+  // 1. Android mobile viewer with validated fragment
+  const androidView = runTrackerInSandbox({
+    pathname: '/live/sess_live_471',
+    search: '?name=Alex',
+    hash: `#${validToken}`,
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile',
+    locationPayload: livePayload,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.strictEqual(androidView.elements.get('liveRideActivityPill').textContent, 'Live ride');
+  assert.strictEqual(androidView.elements.get('liveRideCountsText').textContent, '2 riding · 4 watching');
+  assert.strictEqual(androidView.elements.get('liveRideCountsText').hidden, false);
+  assert.strictEqual(androidView.elements.get('openAppBtn').textContent, 'Open in TrackMe to join');
+  assert.ok(androidView.bodyClasses.has('is-live-ride'), 'body must set is-live-ride so Open button stays visible with smartBanner');
+  assert.strictEqual(androidView.elements.get('getApp').hidden, false);
+  // Host marker + start marker only (2 markers total, zero guest rider markers)
+  assert.strictEqual(androidView.markersCreated.length, 2);
+  // Never fetch any /api/group/* endpoint on web Watch
+  assert.ok(!androidView.fetchedUrls.some((u) => u.includes('/api/group/')), 'web viewer must never call /api/group');
+
+  for (const href of [androidView.elements.get('openAppBtn').href, androidView.elements.get('smartBannerCta').href]) {
+    assert.ok(href.includes(`;S.token=${validToken};`), `Android handoff missing S.token extra: ${href}`);
+    const fb = href.split('S.browser_fallback_url=')[1] || '';
+    assert.ok(!fb.includes(validToken), 'Play fallback URL must never leak invite token');
+  }
+  assert.ok(!androidView.elements.get('ogUrl').getAttribute('content').includes(validToken), 'ogUrl must strip fragment');
+  for (const ev of androidView.telemetryEvents) {
+    assert.ok(!String(ev.init?.body || '').includes(validToken), 'telemetry must never log invite fragment');
+  }
+  assert.ok(
+    androidView.telemetryEvents.some((ev) => JSON.parse(ev.init?.body || '{}').event === 'live_ride_opened'),
+    'paired viewer must record anonymous live_ride_opened telemetry',
+  );
+
+  // 2. iOS viewer preserves fragment only on trackme:// scheme and hides unknown counts
+  const iosView = runTrackerInSandbox({
+    pathname: '/live/sess_live_471',
+    search: '',
+    hash: `#${validToken}`,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+    locationPayload: {
+      ...livePayload,
+      liveRide: { activity: 'walk', riders: null, watchers: null },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(iosView.elements.get('liveRideActivityPill').textContent, 'Live walk');
+  assert.strictEqual(iosView.elements.get('liveRideCountsText').hidden, true);
+  assert.strictEqual(iosView.elements.get('openAppBtn').href, `trackme://live/sess_live_471?name=Alex#${validToken}`);
+  assert.strictEqual(iosView.elements.get('smartBannerCta').href, `trackme://live/sess_live_471?name=Alex#${validToken}`);
+  assert.ok(
+    iosView.elements.get('smartAppBanner').getAttribute('content').endsWith(`/live/sess_live_471#${validToken}`),
+    'iOS smart banner meta preserves validated fragment',
+  );
+
+  // 3. Invalid fragment is stripped/ignored cleanly and share links strip valid fragments
+  const shared: any[] = [];
+  const cleanShareDesktop = runTrackerInSandbox({
+    pathname: '/live/sess_live_471',
+    search: '?name=Alex',
+    hash: `#${validToken}`,
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)',
+    share: async (payload) => { shared.push(payload); },
+    locationPayload: livePayload,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const clickHandlers = cleanShareDesktop.elements.get('shareBtn')?.listeners?.click || [];
+  await clickHandlers[0]();
+  assert.strictEqual(shared[0].url, 'https://trackme.shvms.in/live/sess_live_471?name=Alex');
+
+  const malformed = runTrackerInSandbox({
+    pathname: '/live/sess_live_471',
+    search: '',
+    hash: '#bad<script>token',
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+    locationPayload: { ...livePayload, liveRide: null },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(malformed.elements.get('openAppBtn').href, 'trackme://live/sess_live_471?name=Alex');
+  assert.strictEqual(malformed.elements.get('openAppBtn').textContent, 'Open in TrackMe App');
+  assert.ok(!malformed.elements.get('smartAppBanner').getAttribute('content').includes('#'));
+
+  // 4. Before first host GPS fix, paired session still renders activity, counts, Open in TrackMe to join, and store links
+  const waitingView = runTrackerInSandbox({
+    pathname: '/live/sess_live_471',
+    search: '',
+    hash: `#${validToken}`,
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile',
+    locationPayload: {
+      username: 'Alex',
+      status: 'active',
+      path: [],
+      lastLocation: null,
+      liveRide: { activity: 'run', riders: 1, watchers: 2 },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(waitingView.elements.get('liveRideActivityPill').textContent, 'Live run');
+  assert.strictEqual(waitingView.elements.get('liveRideCountsText').textContent, '1 running · 2 watching');
+  assert.strictEqual(waitingView.elements.get('detailsText').innerText, 'Session active · Waiting for host update.');
+  assert.strictEqual(waitingView.elements.get('openAppBtn').textContent, 'Open in TrackMe to join');
+  assert.strictEqual(waitingView.elements.get('getApp').hidden, false);
 });
 
 async function main() {
