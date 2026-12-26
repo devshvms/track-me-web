@@ -2,7 +2,7 @@ import { queuePairedUpdate } from '../../../lib/track/paired-session';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { hostRelayHint, pairedRosterKey, viewerLiveRide } from '../../../lib/track/live-ride';
 import { MultiErrorReply } from 'redis';
-import { getRedisClient } from '../../../lib/redis';
+import { getTrackRedisClient, sendRedisError } from '../../../lib/redis';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
 import {
   appendPathPoint,
@@ -118,7 +118,7 @@ export default async function handler(
   }
 
   try {
-    const redis = await getRedisClient();
+    const redis = await getTrackRedisClient();
     
     const sessionDataStr = await redis.get(`session:${sessionId}`);
     if (!sessionDataStr) {
@@ -283,9 +283,10 @@ export default async function handler(
       // Defensive fallback: If expiresAt was absent or clock skew caused <= 0, query redis.ttl
       if (remainingTtlSeconds <= 0) {
         const queriedTtl = await redis.ttl(`session:${sessionId}`);
-        if (queriedTtl > 0) {
-          remainingTtlSeconds = queriedTtl;
+        if (queriedTtl === -2 || queriedTtl === 0) {
+          return response.status(404).json({ error: 'Session expired' });
         }
+        remainingTtlSeconds = queriedTtl > 0 ? queriedTtl : 60;
       }
 
       // CIE-017 / V1.9.3 M-1: Persist updated session state and count non-stale active viewers
@@ -306,12 +307,10 @@ export default async function handler(
           if (typeof multi.eval !== 'function') return response.status(503).json({ code: 'REDIS_UNAVAILABLE' });
           if (sessionData.status !== 'active') return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
           queuePairedUpdate(multi, sessionId, sessionData.liveRide.groupId, sessionDataStr, JSON.stringify(sessionData));
-        } else if (remainingTtlSeconds > 0) {
+        } else {
           multi.set(`session:${sessionId}`, JSON.stringify(sessionData), {
             EX: remainingTtlSeconds,
           });
-        } else {
-          multi.set(`session:${sessionId}`, JSON.stringify(sessionData));
         }
         multi.zCount(viewersKey, cutoff, upperBound);
         // One extra command on the existing host update. No idle group polling.
@@ -345,13 +344,7 @@ export default async function handler(
         }
       } else {
         if (sessionData.liveRide) return response.status(503).json({ code: 'REDIS_UNAVAILABLE' });
-        if (remainingTtlSeconds > 0) {
-          await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-            EX: remainingTtlSeconds,
-          });
-        } else {
-          await redis.set(`session:${sessionId}`, JSON.stringify(sessionData));
-        }
+        await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), { EX: remainingTtlSeconds });
         try {
           rawViewerCount = await redis.zCount(viewersKey, cutoff, upperBound);
         } catch (viewerErr) {
@@ -369,6 +362,7 @@ export default async function handler(
     return response.status(405).json({ error: 'Method Not Allowed' });
 
   } catch (error) {
+    if (sendRedisError(response, error)) return;
     if (sendAuthError(response, error)) return;
     console.error('Error handling location:', error);
     return response.status(500).json({ error: 'Internal Server Error' });

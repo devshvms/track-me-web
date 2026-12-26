@@ -160,6 +160,14 @@ test('appendPathPoint preserves explicit 0 deg North heading and null stationary
   assert.strictEqual(jitterStationary.heading, null, 'Jitter without motion or heading must return null');
 });
 
+test('oversized historic paths are bounded in a single update', () => {
+  const path = Array.from({ length: 3000 }, (_, i): [number, number] => [i / 1000, 1]);
+  const result = compactPath(path);
+  assert.ok(result.length <= MAX_PATH_POINTS);
+  assert.deepEqual([result[0], result[result.length - 1]], [path[0], path[path.length - 1]]);
+  assert.deepEqual(compactPath(path, 2), [path[0], path[path.length - 1]]);
+});
+
 test('compactPath decimates above MAX_PATH_POINTS while preserving first and last point', () => {
   const points: [number, number][] = [];
   for (let i = 0; i < MAX_PATH_POINTS + 12; i++) {
@@ -1118,12 +1126,14 @@ test('POST location still fails when the session write or the connection fails (
   const writeFailed = await postWithExec('presence-write-failed', async () => {
     throw new MultiErrorReply([new ErrorReply('OOM'), 0] as any, [0]);
   });
-  assert.strictEqual(writeFailed.status, 500);
+  assert.strictEqual(writeFailed.status, 503);
+  assert.equal(writeFailed.body.retryable, true);
 
   const dropped = await postWithExec('presence-dropped', async () => {
     throw new Error('Socket closed unexpectedly');
   });
-  assert.strictEqual(dropped.status, 500);
+  assert.strictEqual(dropped.status, 503);
+  assert.equal(dropped.body.retryable, true);
 });
 
 test('POST location reports unknown presence for a malformed count (TASK-426)', async () => {

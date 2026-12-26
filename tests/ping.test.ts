@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import pingHandler, {
-  MAX_CONCURRENT_VIEWERS,
+  MAX_CONCURRENT_VIEWERS, viewerLimit,
   STALE_VIEWER_WINDOW_MS,
   MAX_VIEWER_ID_LENGTH,
 } from '../api/track/[sessionId]/ping';
@@ -48,6 +48,11 @@ if (auth) {
     throw new Error('Invalid token');
   };
 }
+
+test('invalid or oversized caps never disable the free tier ceiling', () => {
+  for (const raw of [undefined, '0', '-1', '100', '3x', 'NaN', '1.5']) assert.equal(viewerLimit(raw), 10);
+  assert.equal(viewerLimit('4'), 4);
+});
 
 test('pingHandler rejects non-POST requests with 405 Method Not Allowed', async () => {
   const res = fakeResponse();
@@ -257,7 +262,8 @@ test('pingHandler enforces MAX_CONCURRENT_VIEWERS cap for new viewers but allows
   } as any, resNew as any);
 
   assert.strictEqual(resNew.captured.statusCode, 429);
-  assert.ok(resNew.captured.body.error.includes('Maximum concurrent viewers'));
+  assert.strictEqual(resNew.captured.body.code, 'VIEWER_LIMIT');
+  assert.strictEqual(resNew.captured.headers['Retry-After'], '60');
 
   // Existing viewer-1 should still succeed with 200
   const resExisting = fakeResponse();

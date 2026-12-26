@@ -51,6 +51,13 @@ async function run() {
     const keys = allGroupKeys(groupId, liveRide.tokenHash, liveRide.joinCode);
     assert.equal(await redis.pExpireTime(key), await redis.pExpireTime(keys[0]));
     assert.ok(await redis.ttl(keys[6]) <= 1800);
+    let bytes = 0;
+    for (const k of [key, ...keys]) {
+      if (!await redis.exists(k)) continue;
+      assert.ok(await redis.pTTL(k) > 0);
+      bytes += Number(await redis.sendCommand(['MEMORY', 'USAGE', k]));
+    }
+    console.log('Fresh paired session bytes (no trail or watchers):', bytes);
     assert.equal((await call(start, {}, body, 'other')).status, 409);
     assert.equal((await call(start, {}, { ...body, liveRide: {
       ...liveRide, tokenHash: randomBytes(32).toString('hex') } }, 'other')).body.code, 'CODE_IN_USE');
@@ -108,10 +115,18 @@ async function run() {
     const second = await call(start, {}, { ...body, liveRide: { ...liveRide, joinCode: generateJoinCode(),
       tokenHash: randomBytes(32).toString('hex') } });
     assert.equal(second.status, 200);
+    delete process.env.RX_LIVE_RIDE;
     const viewers = await Promise.all(Array.from({ length: 11 }, (_, i) =>
       call(ping, { sessionId: second.body.sessionId }, { viewerId: 'viewer' + i })));
     assert.equal(viewers.filter(v => v.status === 200).length, 10);
     assert.equal(viewers.filter(v => v.status === 429).length, 1);
+    const secondKey = 'session:' + second.body.sessionId;
+    assert.equal(await redis.zCard(secondKey + ':viewers'), 10);
+    assert.ok(await redis.pTTL(secondKey + ':viewers') > 0);
+    const sessionKeys = (await redis.keys('*')).filter((k: string) =>
+      k.startsWith('group:') || k.startsWith('session:'));
+    for (const k of sessionKeys) assert.ok(await redis.pTTL(k) > 0);
+    process.env.RX_LIVE_RIDE = 'true';
     assert.equal((await call(group, { action: 'leave' }, { groupId: second.body.groupId })).status, 200);
     assert.equal((await call(location, { sessionId: second.body.sessionId })).body.status, 'stopped');
     for (const mode of ['missing', 'corrupt', 'ended']) {

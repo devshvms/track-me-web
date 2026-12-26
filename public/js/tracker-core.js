@@ -299,7 +299,7 @@
   function computeViewerPingDelay(consecutivePingFailures, options, randomFn) {
     const opts = options || {};
     const rng = typeof randomFn === 'function' ? randomFn : Math.random;
-    const isThrottled = Boolean(opts.isLowDataMode || opts.isBackground || opts.isViewerIdle);
+    const isThrottled = Boolean(opts.isLowDataMode || opts.isBackground || opts.isViewerIdle || opts.isCrowded);
     const baseMs = Math.max(1000, opts.baseMs !== undefined ? opts.baseMs : VIEWER_PING_BASE_MS);
     const throttledMs = Math.max(baseMs, opts.throttledMs !== undefined ? opts.throttledMs : VIEWER_PING_THROTTLED_MS);
     const effectiveBaseMs = isThrottled ? throttledMs : baseMs;

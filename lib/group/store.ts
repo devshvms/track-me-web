@@ -301,9 +301,7 @@ if ARGV[2] ~= '' then
   -- absolute expiry as an argument: the caller cannot know it before this script has read the
   -- record, and passing a placeholder would expire the key on the spot.
   local ttl = redis.call('PTTL', KEYS[1])
-  if ttl > 0 then
-    redis.call('PEXPIRE', KEYS[4], ttl)
-  end
+  redis.call('PEXPIRE', KEYS[4], math.max(0, ttl))
 end
 
 local cutoff = tonumber(ARGV[4])
@@ -345,9 +343,7 @@ elseif statusOp == 'set' and ARGV[8] ~= '' then
     redis.call('HSET', KEYS[5], ARGV[1], tostring(now) .. '.' .. incomingSt)
   end
   local stTtl = redis.call('PTTL', KEYS[1])
-  if stTtl > 0 then
-    redis.call('PEXPIRE', KEYS[5], stTtl)
-  end
+  redis.call('PEXPIRE', KEYS[5], math.max(0, stTtl))
 end
 
 -- Swept on the same cutoff as positions, so a group never accumulates ghosts. A standing status
@@ -495,6 +491,7 @@ if current ~= ARGV[1] then
 end
 
 local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then return { 0, 0 } end
 redis.call('SET', KEYS[1], ARGV[2])
 
 -- ARGV[3] is an explicit new lifetime, used when PREPARING -> LIVE restarts the countdown so it
@@ -621,9 +618,7 @@ local rev = redis.call('INCR', KEYS[3])
 -- is. Re-derive it from the group key. (No backticks in Lua comments: these bodies are TS
 -- template literals, and a backtick ends the string.)
 local ttl = redis.call('PTTL', KEYS[1])
-if ttl > 0 then
-  redis.call('PEXPIRE', KEYS[3], ttl)
-end
+redis.call('PEXPIRE', KEYS[3], math.max(0, ttl))
 return { 0, remaining, rev }
 `;
 
@@ -735,12 +730,14 @@ export async function isMember(groupId: string, uid: string): Promise<boolean> {
  */
 export async function bumpRev(groupId: string): Promise<number> {
   const redis = await getStrictRedisClient();
-  const rev = Number(await redis.incr(groupRevKey(groupId)));
-  // INCR preserves an existing TTL, but a rev key that had somehow expired ahead of the group
-  // would come back unbounded — the same hazard the leave script guards against.
-  const ttl = Number(await redis.pTTL(groupKey(groupId)));
-  if (ttl > 0) await redis.pExpire(groupRevKey(groupId), ttl);
-  return rev;
+  // A disconnect between INCR and PEXPIRE must not strand a revision key.
+  return Number(await redis.eval(`
+    local ttl = redis.call('PTTL', KEYS[1])
+    if ttl <= 0 then return 0 end
+    local rev = redis.call('INCR', KEYS[2])
+    redis.call('PEXPIRE', KEYS[2], ttl)
+    return rev
+  `, { keys: [groupKey(groupId), groupRevKey(groupId)], arguments: [] }));
 }
 
 export async function readRev(groupId: string): Promise<number> {

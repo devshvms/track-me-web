@@ -1,4 +1,4 @@
-import { createClient } from 'redis';
+import { createClient, MultiErrorReply } from 'redis';
 
 // Global memory store for serverless fallback when external Redis instance (REDIS_URL) is not provided or reachable
 const globalAny: any = global;
@@ -255,6 +255,12 @@ export async function getRedisClient() {
   return globalAny._mockRedis;
 }
 
+// A deployed tracker must never acknowledge writes to an instance-local map.
+export function getTrackRedisClient() {
+  return process.env.VERCEL === '1' || process.env.REDIS_URL
+    ? getStrictRedisClient() : getRedisClient();
+}
+
 /** True for the process-local in-memory stand-in, false for a real connection. */
 export function isMockRedis(client: any): boolean {
   return client?.isMock === true;
@@ -323,10 +329,16 @@ export async function getStrictRedisClient() {
  * handlers can chain the two guards before falling through to a 500.
  */
 export function sendRedisError(response: any, error: unknown): boolean {
+  if (error instanceof MultiErrorReply) {
+    error = error.replies[error.errorIndexes[0]];
+  }
+  if (error instanceof Error && /^(?:OOM\b|ERR max number of clients|BUSY |LOADING |READONLY |Socket closed unexpectedly|The client is closed)/i.test(error.message)) {
+    error = new RedisUnavailableError('capacity');
+  }
   if (error instanceof RedisUnavailableError) {
     response.setHeader('Retry-After', '5');
     response.status(error.statusCode).json({
-      error: 'Group sharing is temporarily unavailable.',
+      error: 'Sharing is busy. Please try again later.',
       code: error.code,
       retryable: error.retryable,
     });

@@ -41,6 +41,8 @@ function runTrackerInSandbox(options: {
   userAgent?: string;
   share?: (payload: { title?: string; text?: string; url?: string }) => Promise<void>;
   locationPayload?: Record<string, any> | null;
+  hidden?: boolean;
+  busy?: { endpoint: string; status: number; retryAfter: string };
 }) {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
   const scriptSrc = extractInlineTrackerScript(html);
@@ -106,6 +108,12 @@ function runTrackerInSandbox(options: {
 
   const telemetryEvents: any[] = [];
   const fetchedUrls: string[] = [];
+  const timers = new Map<number, { callback: Function; delay: number }>();
+  let timerId = 0;
+  let clockMs = Date.now();
+  class ViewerClock extends Date {
+    static now() { return clockMs; }
+  }
   const docListeners = new Set<string>();
   const bodyClasses = new Set<string>();
   const hashVal = options.hash || '';
@@ -137,7 +145,7 @@ function runTrackerInSandbox(options: {
   const sandbox: any = {
     TrackCore,
     URLSearchParams,
-    Date,
+    Date: ViewerClock,
     Math,
     Number,
     String,
@@ -151,8 +159,11 @@ function runTrackerInSandbox(options: {
     parseInt,
     parseFloat,
     performance: { timeOrigin: Date.now(), now: () => 50 },
-    setTimeout: () => 1,
-    clearTimeout: () => {},
+    setTimeout: (callback: Function, delay: number) => {
+      timers.set(++timerId, { callback, delay });
+      return timerId;
+    },
+    clearTimeout: (id: number) => timers.delete(id),
     setInterval: () => 1,
     clearInterval: () => {},
     console,
@@ -211,8 +222,8 @@ function runTrackerInSandbox(options: {
     document: {
       readyState: 'complete',
       title: '',
-      hidden: false,
-      visibilityState: 'visible',
+      hidden: Boolean(options.hidden),
+      visibilityState: options.hidden ? 'hidden' : 'visible',
       body: {
         classList: {
           add(c: string) { bodyClasses.add(c); },
@@ -238,6 +249,11 @@ function runTrackerInSandbox(options: {
     },
     fetch: (url: string, init?: any) => {
       fetchedUrls.push(String(url));
+      if (options.busy && url.endsWith(options.busy.endpoint)) {
+        const { status, retryAfter } = options.busy;
+        options.busy = undefined;
+        return Promise.resolve({ ok: false, status, headers: { get: () => retryAfter } });
+      }
       if (String(url).includes('/location') && options.locationPayload) {
         return Promise.resolve({ ok: true, status: 200, json: async () => options.locationPayload });
       }
@@ -250,7 +266,7 @@ function runTrackerInSandbox(options: {
   sandboxWindow.fetch = sandbox.fetch;
 
   vm.runInNewContext(scriptSrc, sandbox);
-  return { elements, telemetryEvents, fetchedUrls, markersCreated, bodyClasses, sandbox };
+  return { elements, telemetryEvents, fetchedUrls, markersCreated, bodyClasses, sandbox, timers, advance: (ms: number) => { clockMs += ms; } };
 }
 
 test('Viewer wait sends only one anonymous bucket and ignores paused anchors', () => {
@@ -487,6 +503,36 @@ test('TrackCore formats paired Live ride activities, counts, and hides unknowns 
   );
 });
 
+test('Hidden tracker starts no location or presence requests', () => {
+  const view = runTrackerInSandbox({ pathname: '/live/sess_live_471', search: '', hidden: true });
+  assert.ok(!view.fetchedUrls.some(url => /\/(ping|location)$/.test(url)));
+});
+
+test('Busy viewer waits for successful readmission and ignores racing location results', async () => {
+  for (const [endpoint, status, retryAfter, expectedMs] of [
+    ['/ping', 429, '5', 60000],
+    ['/location', 503, '90', 90000],
+  ] as const) {
+    const view = runTrackerInSandbox({
+      pathname: '/live/sess_live_471', search: '', busy: { endpoint, status, retryAfter },
+      locationPayload: { status: 'active' },
+    });
+    await new Promise(r => setImmediate(r));
+    assert.match(view.elements.get('detailsText').innerText, /busy.*try again later/i);
+    const polling = () => Array.from(view.timers.values()).filter(t =>
+      ['fetchLocation', 'pingPresence'].includes(t.callback.name));
+    assert.deepStrictEqual(polling().map(t => [t.callback.name, t.delay]), [['pingPresence', expectedMs]]);
+    const start = view.fetchedUrls.length;
+    view.elements.get('connectionRetryBtn').listeners.click[0]();
+    assert.equal(view.fetchedUrls.length, start);
+    view.advance(expectedMs);
+    await polling()[0].callback();
+    await new Promise(r => setImmediate(r));
+    assert.deepStrictEqual(view.fetchedUrls.slice(start).filter(url => /\/(ping|location)$/.test(url)),
+      ['/api/track/sess_live_471/ping', '/api/track/sess_live_471/location']);
+  }
+});
+
 test('TASK-471 tracker.html shows host-only Live ride UI, activity & counts, Open in TrackMe to join, and keeps valid fragment only for native links', async () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
   assert.ok(html.includes('<meta name="referrer" content="no-referrer">'), 'tracker.html must include no-referrer meta');
@@ -521,6 +567,9 @@ test('TASK-471 tracker.html shows host-only Live ride UI, activity & counts, Ope
   });
   await new Promise((r) => setTimeout(r, 20));
 
+  assert.ok(Array.from(androidView.timers.values()).some(t =>
+    t.callback.name === 'fetchLocation' && t.delay === 15000), 'crowded ride slows location polling');
+  assert.equal(TrackCore.computeViewerPingDelay(0, { isCrowded: true }), 30000);
   assert.strictEqual(androidView.elements.get('liveRideActivityPill').textContent, 'Live ride');
   assert.strictEqual(androidView.elements.get('liveRideCountsText').textContent, '2 riding · 4 watching');
   assert.strictEqual(androidView.elements.get('liveRideCountsText').hidden, false);
