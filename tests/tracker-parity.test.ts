@@ -43,6 +43,7 @@ function runTrackerInSandbox(options: {
   locationPayload?: Record<string, any> | null;
   hidden?: boolean;
   busy?: { endpoint: string; status: number; retryAfter: string };
+  geolocation?: any;
 }) {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
   const scriptSrc = extractInlineTrackerScript(html);
@@ -99,7 +100,7 @@ function runTrackerInSandbox(options: {
     'openAppBtn', 'smartBanner', 'smartBannerClose', 'smartBannerTitle', 'smartBannerSub',
     'smartBannerCta', 'getApp', 'getAppCopy', 'liveRideMetaRow', 'liveRideActivityPill',
     'liveRideCountsText', 'destinationBadge', 'destinationText', 'deadlineBadge', 'deadlineText',
-    'mapControls', 'followBtn', 'followBtnLabel', 'fitRouteBtn', 'directionsBtn', 'shareBtn',
+    'mapControls', 'watchGpsBtn', 'watchLocationNote', 'directionsBtn', 'shareBtn',
     'powerSaveContainer', 'lowBatteryContainer', 'lowBatteryText', 'staleSignalContainer',
     'pausedStatusContainer', 'connectionRetryBtn',
   ]) {
@@ -175,6 +176,7 @@ function runTrackerInSandbox(options: {
       languages: ['en-US'],
       language: 'en-US',
       ...(options.share ? { share: options.share } : {}),
+      ...(options.geolocation ? { geolocation: options.geolocation } : {}),
     },
     localStorage: {
       getItem: () => null,
@@ -189,7 +191,17 @@ function runTrackerInSandbox(options: {
         return { on() {}, addTo() {} };
       },
       divIcon(cfg: any) { return cfg; },
-      latLngBounds() { return {}; },
+      latLngBounds(points: any) { return { points }; },
+      circleMarker(pos: any, cfg: any) {
+        const m: any = {
+          pos, cfg, tooltip: null as any, removed: false,
+          addTo() { markersCreated.push(m); return m; },
+          setLatLng(p: any) { m.pos = p; },
+          bindTooltip(text: string) { m.tooltip = text; return m; },
+          remove() { m.removed = true; },
+        };
+        return m;
+      },
       polyline() {
         return { addTo() { return this; }, setLatLngs() {} };
       },
@@ -207,9 +219,10 @@ function runTrackerInSandbox(options: {
       },
       map() {
         return {
-          setView() { return this; },
-          fitBounds() { return this; },
-          panTo() {},
+          cameraCalls: [] as any[],
+          setView(...args: any[]) { this.cameraCalls.push(['setView', ...args]); return this; },
+          fitBounds(...args: any[]) { this.cameraCalls.push(['fitBounds', ...args]); return this; },
+          panTo(...args: any[]) { this.cameraCalls.push(['panTo', ...args]); },
           distance() { return 0; },
           getCenter() { return { lat: 12.97, lng: 77.59 }; },
           on() { return this; },
@@ -291,6 +304,129 @@ test('Viewer wait sends only one anonymous bucket and ignores paused anchors', (
   paused.sandbox.observeViewerFix({ sampledAtMs: open + 1 }, true);
   paused.sandbox.observeViewerFix({ sampledAtMs: open + 2 }, false);
   assert.strictEqual(paused.telemetryEvents.length, 0);
+});
+
+test('TrackCore watch GPS button cycles A -> B -> C -> A and gates on permission (TASK-474)', () => {
+  const V = TrackCore.LIVE_WATCH_VIEWS;
+  const P = TrackCore.LIVE_WATCH_ACCESS;
+  assert.strictEqual(TrackCore.nextLiveWatchView(V.HOST, P.ALLOWED), V.YOU);
+  assert.strictEqual(TrackCore.nextLiveWatchView(V.YOU, P.ALLOWED), V.BOTH);
+  assert.strictEqual(TrackCore.nextLiveWatchView(V.BOTH, P.ALLOWED), V.HOST);
+  for (const view of [V.HOST, V.YOU, V.BOTH]) {
+    assert.strictEqual(TrackCore.nextLiveWatchView(view, P.DENIED), V.HOST);
+    assert.strictEqual(TrackCore.nextLiveWatchView(view, P.NOT_ASKED), V.HOST);
+  }
+  assert.strictEqual(TrackCore.liveWatchNeedsPermissionPrompt(V.HOST, P.NOT_ASKED), true);
+  assert.strictEqual(TrackCore.liveWatchNeedsPermissionPrompt(V.HOST, P.ALLOWED), false);
+  assert.strictEqual(TrackCore.liveWatchNeedsPermissionPrompt(V.HOST, P.DENIED), false);
+  assert.strictEqual(TrackCore.liveWatchShowsPrivacyNote(V.HOST, P.ALLOWED), false);
+  assert.strictEqual(TrackCore.liveWatchShowsPrivacyNote(V.YOU, P.ALLOWED), true);
+  assert.strictEqual(TrackCore.liveWatchShowsPrivacyNote(V.BOTH, P.ALLOWED), true);
+  assert.strictEqual(TrackCore.liveWatchShowsPrivacyNote(V.YOU, P.DENIED), false);
+});
+
+test('TrackCore watch labels name the next view, and bounds use only valid fixes (TASK-474)', () => {
+  const V = TrackCore.LIVE_WATCH_VIEWS;
+  const P = TrackCore.LIVE_WATCH_ACCESS;
+  assert.strictEqual(TrackCore.liveWatchAccessibilityLabel(V.HOST, P.NOT_ASKED, 'Neha'), 'Show your location');
+  assert.strictEqual(TrackCore.liveWatchAccessibilityLabel(V.YOU, P.ALLOWED, 'Neha'), 'Show everyone');
+  assert.strictEqual(TrackCore.liveWatchAccessibilityLabel(V.BOTH, P.ALLOWED, ' Neha '), 'Show Neha');
+  assert.strictEqual(TrackCore.liveWatchAccessibilityLabel(V.BOTH, P.ALLOWED, ''), "Show the person you're watching");
+  assert.strictEqual(TrackCore.liveWatchAccessibilityLabel(V.HOST, P.DENIED, null), "Show the person you're watching");
+  const host = [12.97, 77.59];
+  const you = [12.95, 77.6];
+  assert.deepStrictEqual(TrackCore.liveWatchPointsForBounds(V.HOST, host, you), [host]);
+  assert.deepStrictEqual(TrackCore.liveWatchPointsForBounds(V.YOU, host, you), [you]);
+  assert.deepStrictEqual(TrackCore.liveWatchPointsForBounds(V.BOTH, host, you), [host, you]);
+  assert.deepStrictEqual(TrackCore.liveWatchPointsForBounds(V.BOTH, host, null), [host]);
+  assert.deepStrictEqual(TrackCore.liveWatchPointsForBounds(V.YOU, host, [NaN, 1]), []);
+  assert.deepStrictEqual(TrackCore.liveWatchPointsForBounds(V.HOST, [91, 0], you), []);
+});
+
+test('live_watch_locate carries the view and permission only, on client and server (TASK-474)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const server = require('../lib/track/live-watch');
+  assert.deepStrictEqual([...server.LIVE_WATCH_VIEW_VALUES].sort(), Object.values(TrackCore.LIVE_WATCH_VIEWS).sort());
+  assert.deepStrictEqual([...server.LIVE_WATCH_PERMISSION_VALUES].sort(), Object.values(TrackCore.LIVE_WATCH_ACCESS).sort());
+  assert.deepStrictEqual(TrackCore.liveWatchLocateProperties('c', 'granted'), { view: 'c', permission: 'granted' });
+  assert.strictEqual(TrackCore.liveWatchLocateProperties('d', 'granted'), null);
+  assert.deepStrictEqual(
+    server.liveWatchLocateProperties({ view: 'b', permission: 'granted', lat: 12.9, lng: 77.5, sessionId: 's' }),
+    { view: 'b', permission: 'granted' },
+  );
+  assert.strictEqual(server.liveWatchLocateProperties({ view: 'b', permission: 'maybe' }), null);
+  assert.strictEqual(server.liveWatchLocateProperties(null), null);
+});
+
+function fakeGeolocation(result: { coords?: { latitude: number; longitude: number }; errorCode?: number }) {
+  const geo: any = {
+    watches: 0,
+    cleared: 0,
+    getCurrentPosition(ok: Function, fail: Function) {
+      if (result.errorCode) fail({ code: result.errorCode }); else ok({ coords: result.coords });
+    },
+    watchPosition() { geo.watches += 1; return geo.watches; },
+    clearWatch() { geo.cleared += 1; },
+  };
+  return geo;
+}
+
+test('Watcher GPS button: allowed goes A -> B -> C -> A, telemetry has no location (TASK-474)', () => {
+  const geo = fakeGeolocation({ coords: { latitude: 12.95, longitude: 77.6 } });
+  const res = runTrackerInSandbox({ pathname: '/live/604a0cf8-2a66-47b6-addf-0714789fda2d', search: '?name=Neha', geolocation: geo });
+  const btn = res.elements.get('watchGpsBtn');
+  const tap = () => btn.listeners.click[0]();
+  tap();
+  assert.strictEqual(btn.getAttribute('data-view'), 'b');
+  assert.strictEqual(res.elements.get('watchLocationNote').textContent, "Your location stays on this device and isn't shared.");
+  assert.strictEqual(res.elements.get('watchLocationNote').hidden, false);
+  assert.strictEqual(geo.watches, 1, 'B starts on-device location updates');
+  const you = res.markersCreated.find((m: any) => m.tooltip === 'You');
+  assert.ok(you, 'B shows the You marker');
+  assert.strictEqual(JSON.stringify(you.pos), '[12.95,77.6]');
+  tap();
+  assert.strictEqual(btn.getAttribute('data-view'), 'c');
+  tap();
+  assert.strictEqual(btn.getAttribute('data-view'), 'a');
+  assert.strictEqual(geo.cleared, 1, 'A stops location updates');
+  assert.strictEqual(you.removed, true, 'A removes the You marker');
+  assert.strictEqual(res.elements.get('watchLocationNote').hidden, true);
+  const locate = res.telemetryEvents.filter((e: any) => String(e.init?.body || '').includes('live_watch_locate'));
+  assert.deepStrictEqual(locate.map((e: any) => JSON.parse(e.init.body)), [
+    { event: 'live_watch_locate', properties: { view: 'b', permission: 'granted' } },
+    { event: 'live_watch_locate', properties: { view: 'c', permission: 'granted' } },
+    { event: 'live_watch_locate', properties: { view: 'a', permission: 'granted' } },
+  ]);
+  for (const e of res.telemetryEvents) {
+    const body = String(e.init?.body || '');
+    assert.ok(!body.includes('12.95') && !body.includes('77.6'), 'no request carries the watcher location');
+  }
+});
+
+test('Watcher GPS button: denied stays on A with the location-off note (TASK-474)', () => {
+  const geo = fakeGeolocation({ errorCode: 1 });
+  const res = runTrackerInSandbox({ pathname: '/live/604a0cf8-2a66-47b6-addf-0714789fda2d', search: '?name=Neha', geolocation: geo });
+  const btn = res.elements.get('watchGpsBtn');
+  btn.listeners.click[0]();
+  assert.strictEqual(btn.getAttribute('data-view'), 'a');
+  assert.strictEqual(res.elements.get('watchLocationNote').textContent, 'Turn on location to see yourself on the map');
+  assert.strictEqual(btn.getAttribute('aria-label'), 'Show Neha');
+  btn.listeners.click[0]();
+  assert.strictEqual(btn.getAttribute('data-view'), 'a', 'later taps only re-centre on the host');
+  assert.strictEqual(geo.watches, 0);
+  const locate = res.telemetryEvents.filter((e: any) => String(e.init?.body || '').includes('live_watch_locate'));
+  assert.deepStrictEqual(locate.map((e: any) => JSON.parse(e.init.body).properties), [
+    { view: 'a', permission: 'denied' },
+    { view: 'a', permission: 'denied' },
+  ]);
+});
+
+test('tracker.html drops Follow and Fit Route for the single GPS button (TASK-474)', () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
+  assert.ok(html.includes('id="watchGpsBtn"'));
+  assert.ok(!html.includes('id="fitRouteBtn"'));
+  assert.ok(!html.includes('id="followBtn"'));
+  assert.ok(!html.includes('shouldResumeFollowMode('), 'dragging stops following until the next tap');
 });
 
 test('tracker.html loads /js/tracker-core.js and eliminates duplicate math/throttle definitions (M-2)', () => {
