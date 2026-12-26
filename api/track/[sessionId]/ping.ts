@@ -1,7 +1,19 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getRedisClient } from '../../../lib/redis';
+import { getTrackRedisClient, sendRedisError } from '../../../lib/redis';
 
-export const MAX_CONCURRENT_VIEWERS = parseInt(process.env.MAX_CONCURRENT_VIEWERS || '10', 10);
+export function viewerLimit(raw?: string): number {
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? Math.min(10, value) : 10;
+}
+export const MAX_CONCURRENT_VIEWERS = viewerLimit(process.env.MAX_CONCURRENT_VIEWERS);
+
+function busy(response: VercelResponse) {
+  response.setHeader('Retry-After', '60');
+  response.setHeader('Cache-Control', 'no-store');
+  return response.status(429).json({
+    code: 'VIEWER_LIMIT', retryable: true, error: 'This ride is busy. Please try again later.',
+  });
+}
 export const STALE_VIEWER_WINDOW_MS = 40_000; // 40s prune cutoff (clients ping every 15s)
 export const MAX_VIEWER_ID_LENGTH = 128;
 
@@ -46,19 +58,19 @@ export default async function handler(
   const cleanViewerId = viewerId.trim().slice(0, MAX_VIEWER_ID_LENGTH);
 
   try {
-    const redis = await getRedisClient();
+    const redis = await getTrackRedisClient();
     
     const viewersKey = `session:${cleanSessionId}:viewers`;
     const now = Date.now();
     const cutoff = now - STALE_VIEWER_WINDOW_MS;
     
-    if (process.env.RX_LIVE_RIDE === 'true' && typeof redis.eval === 'function') {
+    if (typeof redis.eval === 'function') {
       const count = await redis.eval(ACTIVE_PING, {
         keys: [`session:${cleanSessionId}`, viewersKey],
         arguments: [String(cutoff), cleanViewerId, String(MAX_CONCURRENT_VIEWERS), String(now)],
       });
       if (count === -1) return response.status(404).json({ error: 'Session not found or expired' });
-      if (count === -2) return response.status(429).json({ error: 'Maximum concurrent viewers reached for this session.' });
+      if (count === -2) return busy(response);
       return response.status(200).json({ success: true, viewers: count });
     }
 
@@ -96,38 +108,22 @@ export default async function handler(
     }
 
     if (isExistingViewer === null && currentViewerCount >= MAX_CONCURRENT_VIEWERS) {
-      return response.status(429).json({ error: 'Maximum concurrent viewers reached for this session.' });
+      return busy(response);
     }
 
-    // COST & LATENCY OPTIMIZATION (Upstash Free-Tier Command Budget):
-    // When a new viewer joins (isExistingViewer === null), query session TTL and pipeline
-    // zAdd + expire in a single roundtrip.
-    // For existing viewers (99% of requests), only zAdd is called, and TTL is preserved.
-    if (isExistingViewer === null) {
-      try {
-        const ttl = await redis.ttl(`session:${cleanSessionId}`);
-        const finalSetTtl = ttl > 0 ? ttl : 86400;
-        if (typeof redis.multi === 'function') {
-          const multi = redis.multi();
-          multi.zAdd(viewersKey, { score: now, value: cleanViewerId });
-          multi.expire(viewersKey, finalSetTtl);
-          await multi.exec();
-        } else {
-          await redis.zAdd(viewersKey, { score: now, value: cleanViewerId });
-          await redis.expire(viewersKey, finalSetTtl);
-        }
-      } catch (ttlErr) {
-        console.warn('Failed to set viewersKey expiration safely:', ttlErr);
-        await redis.zAdd(viewersKey, { score: now, value: cleanViewerId });
-      }
-    } else {
-      await redis.zAdd(viewersKey, { score: now, value: cleanViewerId });
-    }
+    // Only the local mock lacks EVAL. Renew expiry even if the old set vanished.
+    const ttl = await redis.ttl(`session:${cleanSessionId}`);
+    if (ttl === -2 || ttl === 0) return response.status(404).json({ error: 'Session expired' });
+    const tx = redis.multi();
+    tx.zAdd(viewersKey, { score: now, value: cleanViewerId });
+    tx.expire(viewersKey, ttl > 0 ? ttl : 86400);
+    await tx.exec();
 
     const activeCount = isExistingViewer === null ? currentViewerCount + 1 : currentViewerCount;
     return response.status(200).json({ success: true, viewers: activeCount });
 
   } catch (error) {
+    if (sendRedisError(response, error)) return;
     console.error('Error handling ping:', error);
     return response.status(500).json({ error: 'Internal Server Error' });
   }

@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { readGroup } from '../../../lib/group/store';
 import { stopPair, stopSessionOnly } from '../../../lib/track/paired-session';
-import { getRedisClient } from '../../../lib/redis';
+import { getTrackRedisClient, sendRedisError } from '../../../lib/redis';
 import { captureTelemetryEvent } from '../../../lib/posthog';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
 import { deriveSessionTtlSeconds } from './location';
@@ -62,7 +62,7 @@ export default async function handler(
 
   try {
     const decoded = await requireUser(request);
-    const redis = await getRedisClient();
+    const redis = await getTrackRedisClient();
     
     const sessionDataStr = await redis.get(`session:${cleanSessionId}`);
     if (!sessionDataStr) {
@@ -201,6 +201,7 @@ export default async function handler(
     return response.status(200).json({ success: true, message: 'Sharing stopped' });
 
   } catch (error) {
+    if (sendRedisError(response, error)) return;
     if (sendAuthError(response, error)) return;
     console.error('Error stopping session:', error);
     return response.status(500).json({ error: 'Internal Server Error' });

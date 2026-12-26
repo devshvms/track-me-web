@@ -129,6 +129,7 @@ export function compactPath(
   path: LatLngTuple[],
   maxPoints = MAX_PATH_POINTS,
 ): LatLngTuple[] {
+  if (!Number.isInteger(maxPoints) || maxPoints < 2) throw new RangeError('Need at least two points');
   if (path.length <= maxPoints) {
     return path;
   }
@@ -141,7 +142,9 @@ export function compactPath(
   if (!lastCompacted || lastCompacted[0] !== last[0] || lastCompacted[1] !== last[1]) {
     compacted.push(last);
   }
-  return compacted;
+  // A legacy oversized trail can require more than one halving pass.
+  if (maxPoints === 2) return [path[0], last];
+  return compacted.length > maxPoints ? compactPath(compacted, maxPoints) : compacted;
 }
 
 /**

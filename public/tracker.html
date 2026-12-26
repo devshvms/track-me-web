@@ -1896,7 +1896,7 @@
                     basePollMs,
                     300000
                 );
-                return throttle.pollDelayMs;
+                return Math.max(throttle.pollDelayMs, isCrowdedRide() ? 15000 : 0);
             }
 
             const formatPowerSaveCadenceNotice = TrackCore.formatPowerSaveCadenceNotice;
@@ -1963,6 +1963,27 @@
             let isFetchInProgress = false;
             let fetchTimeoutId = null;
             let pingTimeoutId = null;
+            let isPingInProgress = false;
+            let busyUntil = 0;
+
+            function isCrowdedRide() {
+                return (currentLiveRideMeta?.watchers ?? 0) >= 4;
+            }
+
+            // A busy session is still live. Recheck admission before resuming location reads.
+            function pauseForCapacity(response) {
+                const retrySeconds = Number(response.headers?.get('Retry-After'));
+                const delay = Number.isFinite(retrySeconds) ? Math.max(60, retrySeconds) : 60;
+                busyUntil = Math.max(busyUntil, Date.now() + delay * 1000);
+                stopPollingTimers();
+                const message = 'Live tracking is busy. Try again later or wait for an automatic retry.';
+                document.getElementById('statusText').innerText = 'Live tracking busy';
+                document.getElementById('statusText').className = 'status delayed';
+                document.getElementById('detailsText').innerText = message;
+                document.getElementById('connectionRetryBtn').style.display = 'none';
+                announceA11y(message);
+                scheduleNextPing(0);
+            }
 
             // CIE-007: Online / Offline Viewer State Management
             let isViewerOnline = typeof navigator !== 'undefined' && 'onLine' in navigator ? navigator.onLine : true;
@@ -1973,7 +1994,7 @@
 
             // CIE-019: Manual Refresh & Connection Retry Trigger
             function manualRefresh(triggerSource) {
-                if (isTripEnded) return;
+                if (isTripEnded || busyUntil) return;
                 emitTelemetry('live_share_viewer_manual_refresh', { sessionId, trigger: triggerSource });
                 const staleBtn = document.getElementById('staleRefreshBtn');
                 const retryBtn = document.getElementById('connectionRetryBtn');
@@ -2048,19 +2069,20 @@
                     isLowDataMode: Boolean(window.isLowDataMode),
                     isBackground: Boolean(document.hidden),
                     isViewerIdle: Boolean(throttle && throttle.isInactive),
+                    isCrowded: isCrowdedRide(),
                 });
             }
 
             function scheduleNextFetch(delayMs) {
-                if (isTripEnded) return;
+                if (isTripEnded || document.hidden || busyUntil) return;
                 if (fetchTimeoutId) clearTimeout(fetchTimeoutId);
                 fetchTimeoutId = setTimeout(fetchLocation, delayMs);
             }
 
             function scheduleNextPing(delayMs = getViewerPingDelayMs()) {
-                if (isTripEnded) return;
+                if (isTripEnded || document.hidden) return;
                 if (pingTimeoutId) clearTimeout(pingTimeoutId);
-                pingTimeoutId = setTimeout(pingPresence, delayMs);
+                pingTimeoutId = setTimeout(pingPresence, Math.max(delayMs, busyUntil - Date.now()));
             }
 
             function stopPollingTimers() {
@@ -2069,13 +2091,19 @@
             }
 
             async function pingPresence() {
-                if (isTripEnded) return;
+                if (isTripEnded || document.hidden || isPingInProgress) return;
+                if (busyUntil > Date.now()) {
+                    scheduleNextPing(0);
+                    return;
+                }
                 // Suppress presence pinging if viewer is offline or connectivity is unstable ($0/mo cost mandate)
-                if (TrackCore.shouldSkipPresencePing(consecutiveFetchErrors, isViewerOnline)) {
+                if (TrackCore.shouldSkipPresencePing(busyUntil ? 0 : consecutiveFetchErrors, isViewerOnline)) {
                     scheduleNextPing(getViewerPingDelayMs());
                     return;
                 }
                 let terminalPingState = false;
+                const checkingAdmission = Boolean(busyUntil);
+                isPingInProgress = true;
                 try {
                     const response = await fetch(`/api/track/${sessionId}/ping`, {
                         method: 'POST',
@@ -2083,8 +2111,13 @@
                         body: JSON.stringify({ viewerId })
                     });
 
+                    if (isTripEnded) return;
                     if (response.ok) {
                         consecutivePingErrors = 0;
+                        if (checkingAdmission) {
+                            busyUntil = 0;
+                            fetchLocation();
+                        }
                     } else {
                         if (response.status === 404) {
                             finishFirstViewerWait(null);
@@ -2098,13 +2131,9 @@
                             revealGetApp(true);
                             return;
                         }
-                        if (response.status === 429) {
+                        if (response.status === 429 || response.status === 503) {
                             terminalPingState = true;
-                            document.getElementById('statusText').innerText = 'Session Full';
-                            document.getElementById('statusText').className = 'status offline';
-                            document.getElementById('detailsText').innerText = 'Maximum number of viewers reached. Try again later.';
-                            stopPollingTimers();
-                            revealGetApp(true);
+                            pauseForCapacity(response);
                             return;
                         }
                         consecutivePingErrors++;
@@ -2113,6 +2142,7 @@
                     consecutivePingErrors++;
                     console.error('Ping failed:', err);
                 } finally {
+                    isPingInProgress = false;
                     if (!isTripEnded && !terminalPingState) {
                         scheduleNextPing(getViewerPingDelayMs());
                     }
@@ -2324,7 +2354,7 @@
             }
 
             async function fetchLocation() {
-                if (isTripEnded || isFetchInProgress) return;
+                if (isTripEnded || isFetchInProgress || document.hidden || busyUntil) return;
                 if (!isViewerOnline) {
                     scheduleNextFetch(5000);
                     return;
@@ -2333,6 +2363,7 @@
                 const pollStartMs = Date.now();
                 try {
                     const response = await fetch(`/api/track/${sessionId}/location`);
+                    if (isTripEnded || busyUntil) return;
                     const pollLatencyMs = Math.max(0, Math.round(Date.now() - pollStartMs));
                     if (!response.ok) {
                         const errCode = response.status === 404 ? 'not_found_or_expired' : (response.status === 429 ? 'rate_limited' : (response.status >= 500 ? 'server_error' : 'unknown'));
@@ -2353,20 +2384,15 @@
                             revealGetApp(true);
                             return;
                         }
-                        if (response.status === 429) {
-                            isTripEnded = true;
-                            updateLiveRideSummaryUi(null, true);
-                            document.getElementById('statusText').innerText = 'Session Full';
-                            document.getElementById('statusText').className = 'status offline';
-                            document.getElementById('detailsText').innerText = 'Maximum number of viewers reached. Try again later.';
-                            stopPollingTimers();
-                            revealGetApp(true);
+                        if (response.status === 429 || response.status === 503) {
+                            pauseForCapacity(response);
                             return;
                         }
                         throw new Error(`HTTP ${response.status}`);
                     }
 
                     const data = await response.json();
+                    if (isTripEnded || busyUntil) return;
                     window.lastReceivedSnapshot = data;
                     consecutiveFetchErrors = 0;
                     dismissNetworkToast();
@@ -2818,6 +2844,7 @@
                         scheduleNextFetch(nextPollDelay);
                     }
                 } catch (err) {
+                    if (isTripEnded || busyUntil) return;
                     console.error('Location fetch error:', err);
                     if (consecutiveFetchErrors === 0) {
                         const errMsg = (err && (err.message || err.name || String(err))) || '';
@@ -3079,7 +3106,6 @@
                     }
                     consecutiveFetchErrors = 0;
                     consecutivePingErrors = 0;
-                    isFetchInProgress = false;
                     stopPollingTimers();
                     const statusEl = document.getElementById('statusText');
                     if (statusEl && isViewerOnline && (statusEl.innerText.includes('Offline') || statusEl.innerText.includes('Error') || statusEl.innerText.includes('Connecting'))) {

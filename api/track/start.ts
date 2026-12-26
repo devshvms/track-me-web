@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'crypto';
 import { createPair, parsePair } from '../../lib/track/paired-session';
-import { getRedisClient, getStrictRedisClient, sendRedisError } from '../../lib/redis';
+import { getTrackRedisClient, getStrictRedisClient, sendRedisError } from '../../lib/redis';
 import { captureTelemetryEvent } from '../../lib/posthog';
 import { absoluteUrl } from '../../lib/http';
 import { requireUser, sendAuthError } from '../../lib/auth';
@@ -26,7 +26,7 @@ export default async function handler(
     response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     try {
       const decoded = await requireUser(request);
-      const redis = await getRedisClient();
+      const redis = await getTrackRedisClient();
       const rawInvite = await redis.get(`watcher_inbox:${decoded.uid}`);
       if (!rawInvite) {
         return response.status(200).json({ activeInvite: null });
@@ -65,6 +65,7 @@ export default async function handler(
       return response.status(200).json({ activeInvite: invite });
     } catch (error) {
       if (sendAuthError(response, error)) return;
+      if (sendRedisError(response, error)) return;
       console.error('Error reading watcher inbox:', error);
       return response.status(500).json({ error: 'Internal Server Error' });
     }
@@ -78,7 +79,7 @@ export default async function handler(
     const decoded = await requireUser(request);
 
     if (request.body?.action === 'create_watcher_invite') {
-      const redis = await getRedisClient();
+      const redis = await getTrackRedisClient();
       const inviteLimit = await checkWatcherInviteLimit(decoded.uid, redis);
       if (!inviteLimit.allowed) {
         return sendRateLimited(
@@ -128,7 +129,7 @@ export default async function handler(
         return response.status(503).json({ error: 'Watcher pairing service temporarily unavailable.' });
       }
 
-      const redis = await getRedisClient();
+      const redis = await getTrackRedisClient();
       const inviteKey = `watcher_invite:${code}`;
       let rawInvite: string | null = null;
       if (typeof redis.getDel === 'function') {
@@ -231,7 +232,7 @@ export default async function handler(
     const cleanWatcherUids = normalizeWatcherUids(watcherUids, decoded.uid);
     const shouldNotifyWatchersOnEnd = notifyWatchersOnEnd === true;
 
-    const redis = pair ? await getStrictRedisClient() : await getRedisClient();
+    const redis = pair ? await getStrictRedisClient() : await getTrackRedisClient();
     const startLimit = await checkLiveShareStartLimit(decoded.uid, redis);
     if (!startLimit.allowed) {
       return sendRateLimited(
@@ -276,7 +277,7 @@ export default async function handler(
       try {
         await redis.multi().incr('stats:total_shares')
           .zAdd('stats:shares_24h', { score: now, value: sessionId })
-          .zRemRangeByScore('stats:shares_24h', 0, now - 86400000).exec();
+          .zRemRangeByScore('stats:shares_24h', 0, now - 86400000).expire('stats:shares_24h', 86400).exec();
       } catch { /* best effort */ }
     } else {
       // CIE-017: Pipeline initial session persistence and 24h stats tracking
@@ -290,6 +291,7 @@ export default async function handler(
           multi.incr('stats:total_shares');
           multi.zAdd('stats:shares_24h', { score: now, value: sessionId });
           multi.zRemRangeByScore('stats:shares_24h', 0, now - 24 * 60 * 60 * 1000);
+          multi.expire('stats:shares_24h', 86400);
           await multi.exec();
         } else {
           await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
@@ -298,6 +300,7 @@ export default async function handler(
           await redis.incr('stats:total_shares');
           await redis.zAdd('stats:shares_24h', { score: now, value: sessionId });
           await redis.zRemRangeByScore('stats:shares_24h', 0, now - 24 * 60 * 60 * 1000);
+          await redis.expire('stats:shares_24h', 86400);
         }
       } catch (e) {
         console.error('Session write / stats update error:', e);
@@ -306,7 +309,7 @@ export default async function handler(
             EX: duration * 60,
           });
         } catch (fallbackErr) {
-          console.error('Fallback session write error:', fallbackErr);
+          throw fallbackErr;
         }
       }
     }
