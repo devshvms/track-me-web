@@ -2275,7 +2275,8 @@
 
                 if (data.lastLocation) {
                     const { timestamp, batteryLevel, speed, powerSaveMode } = data.lastLocation;
-                    const speedKmh = typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 ? (speed * 3.6) : null;
+                    // API contract: Android & iOS (1.9.6–1.9.8) report lastLocation.speed in km/h (already ×3.6 from m/s).
+                    const speedKmh = typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 ? speed : null;
                     const rawTimeAgo = Math.round((new Date() - new Date(timestamp)) / 1000);
                     const timeAgo = Math.max(0, Number.isFinite(rawTimeAgo) ? rawTimeAgo : 0);
                     const timeAgoStr = timeAgo < 60 ? `${timeAgo}s ago` : `${Math.round(timeAgo/60)}m ago`;
