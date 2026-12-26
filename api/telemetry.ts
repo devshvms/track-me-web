@@ -5,6 +5,7 @@ import { getRedisClient } from '../lib/redis';
 import { db } from '../lib/firebase';
 import { parseWaitlistRequest, buildWaitlistRecord } from '../lib/waitlist';
 import { requireAdmin, sendAuthError } from '../lib/auth';
+import { liveWatchLocateProperties } from '../lib/track/live-watch';
 import { upsertContact, emailConfigured, createBroadcast, sendBroadcast } from '../lib/email';
 
 // Single function serving /api/telemetry/{event,stats,subscribe} via the
@@ -156,6 +157,18 @@ async function handleEvent(request: VercelRequest, response: VercelResponse) {
       }
       await captureTelemetryEvent('anonymous_visitor', event, {
         wait_bucket: bucket, $process_person_profile: false, $geoip_disable: true,
+      });
+      return response.status(200).json({ success: true });
+    }
+
+    // TASK-474: the watcher GPS button. View and permission result only: no ids, no IP, no geo.
+    if (event === 'live_watch_locate') {
+      const props = liveWatchLocateProperties(properties);
+      if (!props) {
+        return response.status(400).json({ error: 'Invalid watch locate properties' });
+      }
+      await captureTelemetryEvent('anonymous_visitor', event, {
+        ...props, $process_person_profile: false, $geoip_disable: true,
       });
       return response.status(200).json({ success: true });
     }

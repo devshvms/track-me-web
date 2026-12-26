@@ -650,6 +650,56 @@
             line-height: 1.2;
         }
         .map-ctrl-btn[hidden] { display: none; }
+        /* TASK-474 (#artboard-LiveWeb / WatchYou / WatchAll): one round GPS button, bottom right. */
+        .watch-gps-btn {
+            width: 52px;
+            height: 52px;
+            margin-top: 4px;
+            border-radius: 50%;
+            border: 1px solid rgba(15, 23, 42, 0.08);
+            background: #ffffff;
+            color: #0f172a;
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            padding: 0;
+        }
+        .watch-gps-btn[hidden] { display: none; }
+        .watch-gps-btn:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
+        .watch-gps-btn svg { width: 26px; height: 26px; }
+        .watch-gps-btn .icon-viewfinder { display: none; }
+        .watch-gps-btn[data-view="b"],
+        .watch-gps-btn[data-view="c"] { color: #0b74b5; }
+        .watch-gps-btn[data-view="c"] .icon-crosshair { display: none; }
+        .watch-gps-btn[data-view="c"] .icon-viewfinder { display: block; }
+        .watch-note {
+            position: absolute;
+            right: 76px;
+            bottom: 40px;
+            z-index: 1050;
+            max-width: min(240px, calc(100vw - 150px));
+            background: rgba(15, 23, 42, 0.86);
+            color: #f8fafc;
+            border-radius: 10px;
+            padding: 6px 10px;
+            font-size: 12px;
+            line-height: 1.35;
+            text-align: right;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        }
+        .watch-note[hidden] { display: none; }
+        .leaflet-tooltip.watch-you-label {
+            background: #ffffff;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 999px;
+            padding: 2px 10px;
+            font-weight: 600;
+            box-shadow: none;
+        }
+        .leaflet-tooltip.watch-you-label::before { display: none; }
         .map-ctrl-btn svg {
             width: 14px;
             height: 14px;
@@ -999,6 +1049,7 @@
                 </div>
             </div>
         </div>
+        <div id="watchLocationNote" class="watch-note" role="status" aria-live="polite" hidden></div>
         <div class="map-controls" id="mapControls" hidden>
             <button type="button" id="shareBtn" class="map-ctrl-btn" aria-label="Share live ride link">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
@@ -1012,13 +1063,9 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
                 <span>Low Data</span>
             </button>
-            <button type="button" id="followBtn" class="map-ctrl-btn active" hidden>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-                <span id="followBtnLabel">Follow</span>
-            </button>
-            <button type="button" id="fitRouteBtn" class="map-ctrl-btn" hidden>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-                <span>Fit Route</span>
+            <button type="button" id="watchGpsBtn" class="watch-gps-btn" data-view="a" aria-label="Show your location" hidden>
+                <svg class="icon-crosshair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><line x1="12" y1="1.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22.5"/><line x1="1.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22.5" y2="12"/></svg>
+                <svg class="icon-viewfinder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8"/><path d="M16 3h3.5A1.5 1.5 0 0 1 21 4.5V8"/><path d="M21 16v3.5a1.5 1.5 0 0 1-1.5 1.5H16"/><path d="M8 21H4.5A1.5 1.5 0 0 1 3 19.5V16"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="14" r="1.1" fill="currentColor" stroke="none"/></svg>
             </button>
         </div>
     </div>
@@ -2477,6 +2524,8 @@
                             }
                         }
                         window.lastTrailPoints = trailPoints;
+                        // Kept for the follow pan below: it measured the new fix against itself (always 0 m).
+                        const previousRiderPos = window.lastRiderPos;
                         window.lastRiderPos = pos;
 
                         // Start pin at first breadcrumb point
@@ -2608,23 +2657,26 @@
                                 5000,
                                 300000
                             );
-                            const distMeters = window.lastRiderPos ? map.distance(window.lastRiderPos, pos) : 999;
+                            const distMeters = previousRiderPos ? map.distance(previousRiderPos, pos) : 999;
                             if (!isRiderPaused && distMeters >= 3.0) {
-                                map.panTo(pos, { animate: !isReducedMotionPreferred() && throttle.shouldAnimateMap });
+                                // TASK-474: A follows the host, C keeps host and watcher framed, B stays on the watcher.
+                                if (typeof applyWatchCamera === 'function' && liveWatch.view !== TrackCore.LIVE_WATCH_VIEWS.HOST) {
+                                    if (liveWatch.view === TrackCore.LIVE_WATCH_VIEWS.BOTH) applyWatchCamera(false, pos);
+                                } else {
+                                    map.panTo(pos, { animate: !isReducedMotionPreferred() && throttle.shouldAnimateMap });
+                                }
                             }
                         }
 
                         const mapControls = document.getElementById('mapControls');
-                        const followBtn = document.getElementById('followBtn');
-                        const fitRouteBtn = document.getElementById('fitRouteBtn');
+                        const watchGpsBtn = document.getElementById('watchGpsBtn');
                         const dirBtn = document.getElementById('directionsBtn');
-                        if (mapControls && followBtn && fitRouteBtn) {
+                        if (mapControls && watchGpsBtn) {
                             mapControls.hidden = false;
-                            followBtn.hidden = isStopped;
-                            fitRouteBtn.hidden = trailPoints.length < 2;
+                            watchGpsBtn.hidden = false;
                             if (dirBtn) dirBtn.hidden = !window.lastRiderPos;
-                            if (typeof updateFollowButtonState === 'function') {
-                                updateFollowButtonState();
+                            if (typeof updateWatchGpsButton === 'function') {
+                                updateWatchGpsButton();
                             }
                         }
 
@@ -2888,68 +2940,248 @@
             window.lastRiderPos = null;
             window.lastUserInteractionEpochMs = Date.now();
 
-            const computeOffCenterDistanceMeters = TrackCore.computeOffCenterDistanceMeters;
-            const formatOffCenterDistance = TrackCore.formatOffCenterDistance;
-            const formatRecenterButtonLabel = TrackCore.formatRecenterButtonLabel;
-            const formatRecenterAccessibilityLabel = TrackCore.formatRecenterAccessibilityLabel;
-            const shouldResumeFollowMode = TrackCore.shouldResumeFollowMode;
+            // TASK-474 (SCOPE_1.9.8 §14.1): the watcher GPS button. A host -> B you -> C both -> A.
+            // The watcher's position never leaves this page: no fetch, no storage, no telemetry.
+            const WATCH_VIEWS = TrackCore.LIVE_WATCH_VIEWS;
+            const WATCH_ACCESS = TrackCore.LIVE_WATCH_ACCESS;
+            const liveWatch = {
+                view: WATCH_VIEWS.HOST,
+                access: WATCH_ACCESS.NOT_ASKED,
+                you: null,
+                watchId: null,
+                marker: null,
+                centerOnNextFix: false,
+                prompting: false,
+            };
 
-            function updateFollowButtonState() {
-                const followBtn = document.getElementById('followBtn');
-                if (!followBtn) return;
-                const followLabelEl = document.getElementById('followBtnLabel');
-                const setFollowText = (text) => {
-                    if (followLabelEl) {
-                        followLabelEl.textContent = text;
-                    } else {
-                        followBtn.textContent = text;
-                    }
-                };
-                followBtn.classList.toggle('active', Boolean(window.isFollowingRider));
-                if (window.isFollowingRider || !window.lastRiderPos) {
-                    setFollowText('Follow');
-                    followBtn.setAttribute('aria-label', 'Follow rider');
-                } else {
-                    const center = map.getCenter();
-                    const distMeters = computeOffCenterDistanceMeters(center.lat, center.lng, window.lastRiderPos[0], window.lastRiderPos[1]);
-                    const isImperial = activeUnitSystem === 'imperial';
-                    const label = formatRecenterButtonLabel(distMeters, isImperial, 250, 'Follow');
-                    const a11y = formatRecenterAccessibilityLabel(distMeters, isImperial, 250, 'Follow rider');
-                    setFollowText(label);
-                    followBtn.setAttribute('aria-label', a11y);
+            function hasWatcherGeolocation() {
+                return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
+            }
+
+            if (hasWatcherGeolocation() && navigator.permissions && typeof navigator.permissions.query === 'function') {
+                navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+                    const fromState = (state) => {
+                        if (state === 'granted') return WATCH_ACCESS.ALLOWED;
+                        if (state === 'denied') return WATCH_ACCESS.DENIED;
+                        return WATCH_ACCESS.NOT_ASKED;
+                    };
+                    liveWatch.access = fromState(status.state);
+                    updateWatchGpsButton();
+                    status.onchange = () => {
+                        liveWatch.access = fromState(status.state);
+                        if (liveWatch.access !== WATCH_ACCESS.ALLOWED && liveWatch.view !== WATCH_VIEWS.HOST) {
+                            setWatchView(WATCH_VIEWS.HOST);
+                        }
+                        updateWatchGpsButton();
+                    };
+                }).catch(() => {});
+            }
+
+            function emitWatchLocate(view, access) {
+                const properties = TrackCore.liveWatchLocateProperties(view, access);
+                if (!properties) return;
+                fetch('/api/telemetry/event', {
+                    method: 'POST', keepalive: true, referrerPolicy: 'no-referrer',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ event: 'live_watch_locate', properties }),
+                }).catch(() => {});
+            }
+
+            function showWatchNote(text) {
+                const note = document.getElementById('watchLocationNote');
+                if (!note) return;
+                note.textContent = text || '';
+                note.hidden = !text;
+            }
+
+            function updateWatchGpsButton() {
+                const btn = document.getElementById('watchGpsBtn');
+                if (btn) {
+                    btn.setAttribute('data-view', liveWatch.view);
+                    btn.setAttribute('aria-label', TrackCore.liveWatchAccessibilityLabel(
+                        liveWatch.view, liveWatch.access, sanitizeRiderNameClient(currentRiderName)));
+                    btn.setAttribute('aria-pressed', window.isFollowingRider ? 'true' : 'false');
+                }
+                if (TrackCore.liveWatchShowsPrivacyNote(liveWatch.view, liveWatch.access)) {
+                    showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationNote);
+                } else if (liveWatch.access !== WATCH_ACCESS.DENIED) {
+                    showWatchNote('');
                 }
             }
 
-            map.on('dragstart zoomstart', () => {
+            function renderWatcherMarker() {
+                const showYou = liveWatch.you && liveWatch.view !== WATCH_VIEWS.HOST;
+                if (!showYou) {
+                    if (liveWatch.marker) {
+                        liveWatch.marker.remove();
+                        liveWatch.marker = null;
+                    }
+                    return;
+                }
+                if (!liveWatch.marker) {
+                    liveWatch.marker = L.circleMarker(liveWatch.you, {
+                        radius: 7, color: '#cbd5e1', weight: 6, opacity: 0.9,
+                        fillColor: '#0f172a', fillOpacity: 1, interactive: false,
+                    }).addTo(map);
+                    liveWatch.marker.bindTooltip('You', {
+                        permanent: true, direction: 'right', offset: [12, 0], className: 'watch-you-label',
+                    });
+                } else {
+                    liveWatch.marker.setLatLng(liveWatch.you);
+                }
+            }
+
+            function applyWatchCamera(force, hostOverride) {
+                if (!map) return;
+                if (!force && !window.isFollowingRider) return;
+                const host = hostOverride || window.lastRiderPos;
+                const points = TrackCore.liveWatchPointsForBounds(liveWatch.view, host, liveWatch.you);
+                if (points.length === 0) {
+                    if (force) liveWatch.centerOnNextFix = true;
+                    return;
+                }
+                const animate = !isReducedMotionPreferred();
+                if (points.length === 1) {
+                    if (force) {
+                        map.setView(points[0], Math.max(map.getZoom(), 15), { animate });
+                    } else {
+                        map.panTo(points[0], { animate });
+                    }
+                } else {
+                    map.fitBounds(L.latLngBounds(points), watchFitOptions(animate));
+                }
+            }
+
+            // C frames host and watcher in the part of the map the ride card and controls leave open.
+            function watchFitOptions(animate) {
+                let top = 70;
+                try {
+                    const mapBox = document.getElementById('map')?.getBoundingClientRect?.();
+                    const cardBox = document.getElementById('overlay')?.getBoundingClientRect?.();
+                    if (mapBox && cardBox && cardBox.height > 0 && cardBox.bottom > mapBox.top) {
+                        top = Math.min(mapBox.height * 0.6, cardBox.bottom - mapBox.top + 32);
+                    }
+                } catch (_) {}
+                return { paddingTopLeft: [48, top], paddingBottomRight: [124, 100], maxZoom: 16, animate };
+            }
+
+            function stopWatcherLocation() {
+                if (liveWatch.watchId !== null && hasWatcherGeolocation()) {
+                    navigator.geolocation.clearWatch(liveWatch.watchId);
+                }
+                liveWatch.watchId = null;
+            }
+
+            function onWatcherFix(position) {
+                const coords = position && position.coords;
+                if (!coords || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return;
+                const previous = liveWatch.you;
+                liveWatch.you = [coords.latitude, coords.longitude];
+                renderWatcherMarker();
+                if (liveWatch.centerOnNextFix) {
+                    liveWatch.centerOnNextFix = false;
+                    applyWatchCamera(true);
+                } else if (!previous || map.distance(previous, liveWatch.you) >= 3.0) {
+                    applyWatchCamera(false);
+                }
+            }
+
+            function onWatcherLocationError(error) {
+                if (error && error.code === 1) {
+                    liveWatch.access = WATCH_ACCESS.DENIED;
+                    setWatchView(WATCH_VIEWS.HOST);
+                    showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationOff);
+                }
+            }
+
+            function startWatcherLocation() {
+                if (liveWatch.watchId !== null || !hasWatcherGeolocation() || document.hidden) return;
+                liveWatch.watchId = navigator.geolocation.watchPosition(onWatcherFix, onWatcherLocationError, {
+                    enableHighAccuracy: false, maximumAge: 10000, timeout: 20000,
+                });
+            }
+
+            function setWatchView(view) {
+                liveWatch.view = view;
+                if (view === WATCH_VIEWS.HOST) {
+                    stopWatcherLocation();
+                    liveWatch.you = null;
+                    liveWatch.centerOnNextFix = false;
+                } else {
+                    startWatcherLocation();
+                }
+                renderWatcherMarker();
+                updateWatchGpsButton();
+            }
+
+            function stopFollowingForUserGesture() {
+                if (!window.isFollowingRider) return;
                 window.isFollowingRider = false;
                 window.lastUserInteractionEpochMs = Date.now();
-                updateFollowButtonState();
-            });
+                updateWatchGpsButton();
+            }
 
-            map.on('moveend', () => {
-                if (!window.isFollowingRider) {
-                    updateFollowButtonState();
+            // Dragging or zooming the map stops following until the next GPS tap (§14.1). Programmatic
+            // camera moves also fire zoomstart, so only user gestures count here.
+            map.on('dragstart', stopFollowingForUserGesture);
+            const mapEl = document.getElementById('map');
+            if (mapEl && typeof mapEl.addEventListener === 'function') {
+                mapEl.addEventListener('wheel', stopFollowingForUserGesture, { passive: true });
+                mapEl.addEventListener('dblclick', stopFollowingForUserGesture);
+                mapEl.addEventListener('touchstart', (event) => {
+                    if (event.touches && event.touches.length > 1) stopFollowingForUserGesture();
+                }, { passive: true });
+                mapEl.addEventListener('click', (event) => {
+                    if (event.target && typeof event.target.closest === 'function' && event.target.closest('.leaflet-control-zoom')) {
+                        stopFollowingForUserGesture();
+                    }
+                });
+            }
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) {
+                    stopWatcherLocation();
+                } else if (liveWatch.view !== WATCH_VIEWS.HOST && liveWatch.access === WATCH_ACCESS.ALLOWED) {
+                    startWatcherLocation();
                 }
             });
 
-            document.getElementById('followBtn')?.addEventListener('click', () => {
+            document.getElementById('watchGpsBtn')?.addEventListener('click', () => {
+                window.lastUserInteractionEpochMs = Date.now();
+                if (liveWatch.prompting) return;
+                if (TrackCore.liveWatchNeedsPermissionPrompt(liveWatch.view, liveWatch.access) && hasWatcherGeolocation()) {
+                    // First tap on A: the browser asks. Allowed -> B; not allowed -> stay on A with the note.
+                    liveWatch.prompting = true;
+                    navigator.geolocation.getCurrentPosition((position) => {
+                        liveWatch.prompting = false;
+                        liveWatch.access = WATCH_ACCESS.ALLOWED;
+                        window.isFollowingRider = true;
+                        liveWatch.centerOnNextFix = true;
+                        setWatchView(WATCH_VIEWS.YOU);
+                        onWatcherFix(position);
+                        emitWatchLocate(WATCH_VIEWS.YOU, WATCH_ACCESS.ALLOWED);
+                    }, (error) => {
+                        liveWatch.prompting = false;
+                        window.isFollowingRider = true;
+                        if (error && error.code === 1) {
+                            liveWatch.access = WATCH_ACCESS.DENIED;
+                            showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationOff);
+                            emitWatchLocate(WATCH_VIEWS.HOST, WATCH_ACCESS.DENIED);
+                        }
+                        setWatchView(WATCH_VIEWS.HOST);
+                        applyWatchCamera(true);
+                    }, { enableHighAccuracy: false, maximumAge: 10000, timeout: 20000 });
+                    return;
+                }
+                const access = hasWatcherGeolocation() ? liveWatch.access : WATCH_ACCESS.DENIED;
+                const next = TrackCore.nextLiveWatchView(liveWatch.view, access);
                 window.isFollowingRider = true;
-                window.lastUserInteractionEpochMs = Date.now();
-                updateFollowButtonState();
-                if (window.lastRiderPos) {
-                    map.setView(window.lastRiderPos, Math.max(map.getZoom(), 15), { animate: !isReducedMotionPreferred() });
+                if (access === WATCH_ACCESS.DENIED) {
+                    showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationOff);
                 }
-            });
-
-            document.getElementById('fitRouteBtn')?.addEventListener('click', () => {
-                window.isFollowingRider = false;
-                window.lastUserInteractionEpochMs = Date.now();
-                updateFollowButtonState();
-                if (window.lastTrailPoints && window.lastTrailPoints.length >= 2) {
-                    map.fitBounds(L.latLngBounds(window.lastTrailPoints), { padding: [70, 70], maxZoom: 16, animate: !isReducedMotionPreferred() });
-                } else if (window.lastRiderPos) {
-                    map.setView(window.lastRiderPos, 15, { animate: !isReducedMotionPreferred() });
-                }
+                setWatchView(next);
+                applyWatchCamera(true);
+                emitWatchLocate(next, access);
             });
 
             // CIE-043 & TASK-384: Share live ride or concluded trip summary button
@@ -3049,16 +3281,8 @@
                 }, { passive: true });
             });
 
-            // CIE-040: Auto-resume follow mode after 20s inactivity during an active trip
-            setInterval(() => {
-                if (!window.isFollowingRider && !isTripEnded && window.lastRiderPos) {
-                    if (shouldResumeFollowMode(window.isFollowingRider, isTripEnded, window.lastUserInteractionEpochMs, Date.now(), 20000)) {
-                        window.isFollowingRider = true;
-                        updateFollowButtonState();
-                        map.panTo(window.lastRiderPos, { animate: !isReducedMotionPreferred() });
-                    }
-                }
-            }, 2500);
+            // CIE-040's 20 s auto-resume is gone: per SCOPE_1.9.8 §14.1 dragging stops following until the
+            // next GPS tap (TASK-474), matching the apps' watch view.
 
             // CIE-035: Device Orientation & Viewport Resize State Preservation
             let resizeDebounceTimer = null;
@@ -3070,7 +3294,11 @@
                     const previousZoom = map.getZoom();
                     map.invalidateSize({ pan: false });
                     if (window.isFollowingRider && window.lastRiderPos) {
-                        map.panTo(window.lastRiderPos, { animate: false });
+                        if (liveWatch.view === WATCH_VIEWS.HOST) {
+                            map.panTo(window.lastRiderPos, { animate: false });
+                        } else {
+                            applyWatchCamera(false);
+                        }
                     } else if (previousCenter) {
                         map.setView(previousCenter, previousZoom, { animate: false });
                     }
@@ -3094,7 +3322,6 @@
                 if (window.lastReceivedSnapshot) {
                     renderTelemetryDetails(window.lastReceivedSnapshot);
                 }
-                updateFollowButtonState();
             });
 
             document.addEventListener('visibilitychange', () => {

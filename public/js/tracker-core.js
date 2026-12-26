@@ -751,6 +751,68 @@
     return (nowEpochMs - lastInteractionEpochMs) >= timeoutMs;
   }
 
+  // TASK-474 (SCOPE_1.9.8 §14.1): watcher GPS button. Mirrors iOS LiveMapCamera.swift and
+  // Android LiveMapCameraPolicy.kt. A host -> B you -> C both -> A. The watcher's own location
+  // stays in the browser and only moves the map; telemetry carries the view and permission only.
+  const LIVE_WATCH_VIEWS = Object.freeze({ HOST: 'a', YOU: 'b', BOTH: 'c' });
+  const LIVE_WATCH_ACCESS = Object.freeze({ NOT_ASKED: 'not_asked', ALLOWED: 'granted', DENIED: 'denied' });
+  const LIVE_WATCH_STRINGS = Object.freeze({
+    locationOff: 'Turn on location to see yourself on the map',
+    locationNote: "Your location stays on this device and isn't shared.",
+    locateYou: 'Show your location',
+    locateEveryone: 'Show everyone',
+    locateHost: 'Show %1$s',
+    locateHostNoName: "Show the person you're watching",
+  });
+
+  function nextLiveWatchView(current, access) {
+    if (access !== LIVE_WATCH_ACCESS.ALLOWED) return LIVE_WATCH_VIEWS.HOST;
+    if (current === LIVE_WATCH_VIEWS.HOST) return LIVE_WATCH_VIEWS.YOU;
+    if (current === LIVE_WATCH_VIEWS.YOU) return LIVE_WATCH_VIEWS.BOTH;
+    return LIVE_WATCH_VIEWS.HOST;
+  }
+
+  function liveWatchNeedsPermissionPrompt(current, access) {
+    return current === LIVE_WATCH_VIEWS.HOST && access === LIVE_WATCH_ACCESS.NOT_ASKED;
+  }
+
+  function liveWatchShowsPrivacyNote(view, access) {
+    return access === LIVE_WATCH_ACCESS.ALLOWED && (view === LIVE_WATCH_VIEWS.YOU || view === LIVE_WATCH_VIEWS.BOTH);
+  }
+
+  function liveWatchAccessibilityLabel(current, access, hostName) {
+    const upcoming = access === LIVE_WATCH_ACCESS.DENIED
+      ? LIVE_WATCH_VIEWS.HOST
+      : nextLiveWatchView(current, LIVE_WATCH_ACCESS.ALLOWED);
+    if (upcoming === LIVE_WATCH_VIEWS.YOU) return LIVE_WATCH_STRINGS.locateYou;
+    if (upcoming === LIVE_WATCH_VIEWS.BOTH) return LIVE_WATCH_STRINGS.locateEveryone;
+    const name = typeof hostName === 'string' ? hostName.trim() : '';
+    return name ? LIVE_WATCH_STRINGS.locateHost.replace('%1$s', name) : LIVE_WATCH_STRINGS.locateHostNoName;
+  }
+
+  function isValidLatLng(point) {
+    return Array.isArray(point) && point.length >= 2 &&
+      Number.isFinite(point[0]) && Number.isFinite(point[1]) &&
+      point[0] >= -90 && point[0] <= 90 && point[1] >= -180 && point[1] <= 180;
+  }
+
+  /** [lat, lng] points to frame for the active view; empty until a fix is available. */
+  function liveWatchPointsForBounds(view, host, you) {
+    const h = isValidLatLng(host) ? [host[0], host[1]] : null;
+    const y = isValidLatLng(you) ? [you[0], you[1]] : null;
+    if (view === LIVE_WATCH_VIEWS.YOU) return y ? [y] : [];
+    if (view === LIVE_WATCH_VIEWS.BOTH) return [h, y].filter(Boolean);
+    return h ? [h] : [];
+  }
+
+  /** The only properties `live_watch_locate` may carry, or null for anything else. */
+  function liveWatchLocateProperties(view, access) {
+    const views = Object.values(LIVE_WATCH_VIEWS);
+    const accesses = Object.values(LIVE_WATCH_ACCESS);
+    if (!views.includes(view) || !accesses.includes(access)) return null;
+    return { view, permission: access };
+  }
+
   function formatElapsedDuration(startedAt, endedAt, referenceNowMs) {
     if (!startedAt) return null;
     const startMs = typeof startedAt === 'number' ? startedAt : new Date(startedAt).getTime();
@@ -947,6 +1009,15 @@
     formatRecenterButtonLabel,
     formatRecenterAccessibilityLabel,
     shouldResumeFollowMode,
+    LIVE_WATCH_VIEWS,
+    LIVE_WATCH_ACCESS,
+    LIVE_WATCH_STRINGS,
+    nextLiveWatchView,
+    liveWatchNeedsPermissionPrompt,
+    liveWatchShowsPrivacyNote,
+    liveWatchAccessibilityLabel,
+    liveWatchPointsForBounds,
+    liveWatchLocateProperties,
     formatElapsedDuration,
     formatDeadlineStatus,
     computePathDistanceMeters,
