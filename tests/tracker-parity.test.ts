@@ -801,6 +801,94 @@ test('TASK-471 tracker.html shows host-only Live ride UI, activity & counts, Ope
   assert.strictEqual(waitingView.elements.get('getApp').hidden, false);
 });
 
+test('renderTelemetryDetails displays km/h directly (no *3.6) for Android and iOS 1.9.6–1.9.8 payloads', async () => {
+  const collectText = (node: any): string => {
+    if (!node) return '';
+    const own = typeof node.textContent === 'string' ? node.textContent : '';
+    const kids = Array.isArray(node.children) ? node.children.map(collectText).join(' ') : '';
+    return [own, kids].filter(Boolean).join(' ');
+  };
+
+  // All six app senders convert native m/s -> km/h before POST /api/track/[sessionId]/location:
+  // - Android v1.9.6 / v1.9.7 / feat/1.9.8: TrackingService.kt (location.speed * 3.6f) -> LiveShareManager.pushLocation
+  // - iOS v1.9.6 / v1.9.7 / feat/1.9.8: LiveSharingManager.swift (max(loc.speed * 3.6, 0))
+  const senders = [
+    { name: 'Android 1.9.6', speed: 21.4, expectedMetric: '21 km/h', expectedImperial: '13 mph', staleWrong: '77 km/h' },
+    { name: 'Android 1.9.7', speed: 21.4, expectedMetric: '21 km/h', expectedImperial: '13 mph', staleWrong: '77 km/h' },
+    { name: 'Android 1.9.8', speed: 36.0, expectedMetric: '36 km/h', expectedImperial: '22 mph', staleWrong: '130 km/h' },
+    { name: 'iOS 1.9.6', speed: 18.0, expectedMetric: '18 km/h', expectedImperial: '11 mph', staleWrong: '65 km/h' },
+    { name: 'iOS 1.9.7', speed: 18.0, expectedMetric: '18 km/h', expectedImperial: '11 mph', staleWrong: '65 km/h' },
+    { name: 'iOS 1.9.8', speed: 24.5, expectedMetric: '25 km/h', expectedImperial: '15 mph', staleWrong: '88 km/h' },
+  ];
+
+  const nowIso = new Date().toISOString();
+  for (const s of senders) {
+    const metricView = runTrackerInSandbox({
+      pathname: '/track/sess_speed_check',
+      search: '?units=metric',
+      locationPayload: {
+        username: 'Alex',
+        status: 'active',
+        startedAt: nowIso,
+        path: [{ lat: 12.9716, lng: 77.5946, timestamp: nowIso }],
+        lastLocation: { lat: 12.9716, lng: 77.5946, speed: s.speed, batteryLevel: 82, powerSaveMode: false, timestamp: nowIso },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const metricText = collectText(metricView.elements.get('detailsText'));
+    assert.ok(metricText.includes(s.expectedMetric), `${s.name} metric expected "${s.expectedMetric}" in "${metricText}"`);
+    assert.ok(!metricText.includes(s.staleWrong), `${s.name} metric must not multiply by 3.6 ("${metricText}")`);
+
+    const imperialView = runTrackerInSandbox({
+      pathname: '/track/sess_speed_check',
+      search: '?units=imperial',
+      locationPayload: {
+        username: 'Alex',
+        status: 'active',
+        startedAt: nowIso,
+        path: [{ lat: 12.9716, lng: 77.5946, timestamp: nowIso }],
+        lastLocation: { lat: 12.9716, lng: 77.5946, speed: s.speed, batteryLevel: 82, powerSaveMode: false, timestamp: nowIso },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const imperialText = collectText(imperialView.elements.get('detailsText'));
+    assert.ok(imperialText.includes(s.expectedImperial), `${s.name} imperial expected "${s.expectedImperial}" in "${imperialText}"`);
+  }
+
+  // Stationary / below 3.0 km/h threshold must not get promoted to moving by *3.6 (2.0 km/h stays 0 km/h, not 7 km/h)
+  const slowView = runTrackerInSandbox({
+    pathname: '/track/sess_speed_slow',
+    search: '?units=metric',
+    locationPayload: {
+      username: 'Alex',
+      status: 'active',
+      startedAt: nowIso,
+      path: [{ lat: 12.9716, lng: 77.5946, timestamp: nowIso }],
+      lastLocation: { lat: 12.9716, lng: 77.5946, speed: 2.0, batteryLevel: 82, powerSaveMode: false, timestamp: nowIso },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const slowText = collectText(slowView.elements.get('detailsText'));
+  assert.ok(slowText.includes('0 km/h'), `2.0 km/h must stay below 3.0 km/h moving threshold ("${slowText}")`);
+  assert.ok(!slowText.includes('7 km/h'), `2.0 km/h must not become 7 km/h ("${slowText}")`);
+
+  // Invalid / negative speed renders 0 km/h
+  const invalidView = runTrackerInSandbox({
+    pathname: '/track/sess_speed_invalid',
+    search: '?units=metric',
+    locationPayload: {
+      username: 'Alex',
+      status: 'active',
+      startedAt: nowIso,
+      path: [{ lat: 12.9716, lng: 77.5946, timestamp: nowIso }],
+      lastLocation: { lat: 12.9716, lng: 77.5946, speed: -5, batteryLevel: 82, powerSaveMode: false, timestamp: nowIso },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const invalidText = collectText(invalidView.elements.get('detailsText'));
+  assert.ok(invalidText.includes('0 km/h'), `negative speed must render 0 km/h ("${invalidText}")`);
+});
+
 async function main() {
   let passed = 0;
   const failures: string[] = [];
