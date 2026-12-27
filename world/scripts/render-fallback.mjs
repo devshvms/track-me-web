@@ -193,6 +193,7 @@ function buildManifest() {
 async function renderAll() {
   const overrideQuality = process.env.FALLBACK_WEBP_QUALITY ? Number(process.env.FALLBACK_WEBP_QUALITY) : null;
   const reduceMotion = process.env.FALLBACK_REDUCE_MOTION !== 'false';
+  const mode = process.env.FALLBACK_MODE || 'home';
   assert.ok(fs.existsSync(CHROME_PATH), `Chrome missing at ${CHROME_PATH}`);
   assert.ok(fs.existsSync(path.join(distDir, 'world.bundle.js')), 'Build world bundle first');
 
@@ -237,6 +238,42 @@ async function renderAll() {
     for (let i = 0; i < 40; i++) {
       if (await cdp.eval("window.__hostMessages.some((m) => m.type === 'ready')")) break;
       await sleep(150);
+    }
+
+    if (mode === 'checkpoints') {
+      const cpData = JSON.parse(fs.readFileSync(path.join(worldDir, 'data', 'checkpoints.json'), 'utf8'));
+      const width = Number(process.env.CHECKPOINT_WIDTH || 360);
+      const height = Number(process.env.CHECKPOINT_HEIGHT || 450);
+      const quality = overrideQuality ?? 68;
+      const outDir = path.join(fallbackDir, 'checkpoints');
+      fs.mkdirSync(outDir, { recursive: true });
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: true,
+      });
+      await cdp.eval(`window.TrackMeWorld.init({ dpr: 1, quality: 'high', reduceMotion: true, lang: 'en', strings: {} })`);
+      await cdp.eval(`window.TrackMeWorld.setSeason({ country: 'US', month: 3 }); window.TrackMeWorld.setTime({ hour: 10.5 }); window.TrackMeWorld.setPeers([]);`);
+      let totalBytes = 0;
+      const sizes = [];
+      for (const cp of cpData.checkpoints) {
+        const dataUrl = await cdp.eval(`(async () => {
+          window.TrackMeWorld.setProgress({ minutes: ${cp.minutes} });
+          return await window.TrackMeWorld.snapshot({ w: ${width}, h: ${height}, checkpoint: ${JSON.stringify(cp.id)} });
+        })()`);
+        assert.ok(typeof dataUrl === 'string' && dataUrl.startsWith('data:image/png;base64,'), `Invalid snapshot for ${cp.id}`);
+        const pngPath = path.join(tmpPngDir, `cp-${cp.id}.png`);
+        const webpPath = path.join(outDir, `${cp.id}.webp`);
+        fs.writeFileSync(pngPath, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
+        execFileSync(CWEBP_PATH, ['-quiet', '-q', String(quality), '-m', '6', pngPath, '-o', webpPath]);
+        const bytes = fs.statSync(webpPath).size;
+        totalBytes += bytes;
+        sizes.push(`${cp.id}=${(bytes / 1024).toFixed(1)}KB`);
+      }
+      console.log(`[fallback:checkpoints] rendered ${cpData.checkpoints.length} frames (${width}x${height} q${quality}) -> ${(totalBytes / 1024).toFixed(1)} KB total`);
+      console.log(sizes.join(', '));
+      return;
     }
 
     for (const target of TARGETS) {
