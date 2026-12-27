@@ -18,6 +18,14 @@
 
   const PREFERRED_UNITS_STORAGE_KEY = 'trackme_preferred_units';
   const VALID_SESSION_ID_REGEX = /^[A-Za-z0-9_-]{4,128}$/;
+  const INVITE_TOKEN_REGEX = /^[A-Za-z0-9_-]{22}$/;
+  const LIVE_RIDE_ACTIVITY_MAP = {
+    walk: { activity: 'walk', noun: 'live walk', presentParticiple: 'walking', pillLabel: 'Live walk' },
+    run: { activity: 'run', noun: 'live run', presentParticiple: 'running', pillLabel: 'Live run' },
+    cycle: { activity: 'cycle', noun: 'live ride', presentParticiple: 'riding', pillLabel: 'Live ride' },
+    bike: { activity: 'bike', noun: 'live ride', presentParticiple: 'riding', pillLabel: 'Live ride' },
+    car: { activity: 'car', noun: 'live drive', presentParticiple: 'driving', pillLabel: 'Live drive' },
+  };
   const CAMERA_DEADBAND_METERS = 3.0;
   const COMPASS_BEARING_DEADBAND_DEGREES = 3.0;
   const SMART_BANNER_DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -291,7 +299,7 @@
   function computeViewerPingDelay(consecutivePingFailures, options, randomFn) {
     const opts = options || {};
     const rng = typeof randomFn === 'function' ? randomFn : Math.random;
-    const isThrottled = Boolean(opts.isLowDataMode || opts.isBackground || opts.isViewerIdle);
+    const isThrottled = Boolean(opts.isLowDataMode || opts.isBackground || opts.isViewerIdle || opts.isCrowded);
     const baseMs = Math.max(1000, opts.baseMs !== undefined ? opts.baseMs : VIEWER_PING_BASE_MS);
     const throttledMs = Math.max(baseMs, opts.throttledMs !== undefined ? opts.throttledMs : VIEWER_PING_THROTTLED_MS);
     const effectiveBaseMs = isThrottled ? throttledMs : baseMs;
@@ -421,7 +429,66 @@
     return 'desktop';
   }
 
-  function buildNativeDeepLink(sessionId, riderName, watcherCode) {
+  function isValidInviteToken(token) {
+    return typeof token === 'string' && INVITE_TOKEN_REGEX.test(token.trim());
+  }
+
+  function extractValidInviteToken(rawHashOrToken) {
+    if (!rawHashOrToken || typeof rawHashOrToken !== 'string') return '';
+    const candidate = rawHashOrToken.startsWith('#') ? rawHashOrToken.slice(1).trim() : rawHashOrToken.trim();
+    return INVITE_TOKEN_REGEX.test(candidate) ? candidate : '';
+  }
+
+  function stripUrlFragment(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    return rawUrl.split('#')[0];
+  }
+
+  function getLiveRideActivityCopy(rawActivity) {
+    const key = typeof rawActivity === 'string' ? rawActivity.trim().toLowerCase() : '';
+    return LIVE_RIDE_ACTIVITY_MAP[key] || LIVE_RIDE_ACTIVITY_MAP.cycle;
+  }
+
+  function sanitizeLiveRideMetadata(rawLiveRide) {
+    if (!rawLiveRide || typeof rawLiveRide !== 'object' || Array.isArray(rawLiveRide)) return null;
+    const rawActivity = typeof rawLiveRide.activity === 'string' ? rawLiveRide.activity.trim().toLowerCase() : '';
+    if (!rawActivity) return null;
+    const copy = getLiveRideActivityCopy(rawActivity);
+    const riders = typeof rawLiveRide.riders === 'number' && Number.isSafeInteger(rawLiveRide.riders) && rawLiveRide.riders >= 1
+      ? rawLiveRide.riders
+      : null;
+    const watchers = typeof rawLiveRide.watchers === 'number' && Number.isSafeInteger(rawLiveRide.watchers) && rawLiveRide.watchers >= 0
+      ? rawLiveRide.watchers
+      : null;
+    return {
+      activity: copy.activity,
+      noun: copy.noun,
+      presentParticiple: copy.presentParticiple,
+      pillLabel: copy.pillLabel,
+      riders,
+      watchers,
+    };
+  }
+
+  function formatLiveRideCounts(rawLiveRide) {
+    const meta = sanitizeLiveRideMetadata(rawLiveRide);
+    if (!meta) return null;
+    const ridersPart = meta.riders !== null ? `${meta.riders} ${meta.presentParticiple}` : null;
+    const watchersPart = meta.watchers !== null ? `${meta.watchers} watching` : null;
+    if (ridersPart && watchersPart) return `${ridersPart} · ${watchersPart}`;
+    return ridersPart || watchersPart || null;
+  }
+
+  function countBucket(count) {
+    if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return 'unknown';
+    if (count === 0) return '0';
+    if (count === 1) return '1';
+    if (count <= 3) return '2_3';
+    if (count <= 5) return '4_5';
+    return '6_plus';
+  }
+
+  function buildNativeDeepLink(sessionId, riderName, watcherCode, inviteToken) {
     const isWatcher = sessionId === 'watcher';
     if (!isWatcher && !isValidSessionId(sessionId)) return '';
     const cleanSession = encodeURIComponent(sessionId.trim());
@@ -431,15 +498,17 @@
       return `trackme://live/watcher?code=${codeParam}&inviterName=${encodeURIComponent(inviterName)}`;
     }
     const cleanName = (riderName || '').trim().slice(0, 60);
+    const validToken = !isWatcher ? extractValidInviteToken(inviteToken) : '';
+    const fragment = validToken ? `#${validToken}` : '';
     if (cleanName) {
-      return `trackme://live/${cleanSession}?name=${encodeURIComponent(cleanName)}`;
+      return `trackme://live/${cleanSession}?name=${encodeURIComponent(cleanName)}${fragment}`;
     }
-    return `trackme://live/${cleanSession}`;
+    return `trackme://live/${cleanSession}${fragment}`;
   }
 
   const MIN_WATCHER_INVITE_APP_VERSION = '1.9.3';
 
-  function buildAndroidIntentUrl(sessionId, riderName, fallbackUrl, watcherCode) {
+  function buildAndroidIntentUrl(sessionId, riderName, fallbackUrl, watcherCode, inviteToken) {
     const fb = fallbackUrl !== undefined ? fallbackUrl : STORE_URLS.android;
     const isWatcher = sessionId === 'watcher';
     if (!isWatcher && !isValidSessionId(sessionId)) return fb;
@@ -452,7 +521,9 @@
     }
     const query = cleanName ? `?name=${encodeURIComponent(cleanName)}` : '';
     const path = `/live/${cleanSession}${query}`;
-    return `intent://trackme.shvms.in${path}#Intent;scheme=https;package=in.shvms.trackme;S.browser_fallback_url=${encodeURIComponent(fb)};end`;
+    const validToken = extractValidInviteToken(inviteToken);
+    const tokenExtra = validToken ? `S.token=${encodeURIComponent(validToken)};` : '';
+    return `intent://trackme.shvms.in${path}#Intent;scheme=https;package=in.shvms.trackme;${tokenExtra}S.browser_fallback_url=${encodeURIComponent(fb)};end`;
   }
 
   function buildWatcherVersionNotice(inviterName) {
@@ -485,8 +556,8 @@
     const isWatcher = options.sessionId === 'watcher';
     const isValid = isValidSessionId(options.sessionId) || isWatcher;
     const deepLinkUrl = platform === 'android'
-      ? buildAndroidIntentUrl(options.sessionId, options.riderName, undefined, options.watcherCode)
-      : buildNativeDeepLink(options.sessionId, options.riderName, options.watcherCode);
+      ? buildAndroidIntentUrl(options.sessionId, options.riderName, undefined, options.watcherCode, options.inviteToken)
+      : buildNativeDeepLink(options.sessionId, options.riderName, options.watcherCode, options.inviteToken);
     const storeUrl = buildStoreUrl(platform);
     const riderClean = (options.riderName || '').trim();
     const title = isWatcher
@@ -680,6 +751,68 @@
     return (nowEpochMs - lastInteractionEpochMs) >= timeoutMs;
   }
 
+  // TASK-474 (SCOPE_1.9.8 §14.1): watcher GPS button. Mirrors iOS LiveMapCamera.swift and
+  // Android LiveMapCameraPolicy.kt. A host -> B you -> C both -> A. The watcher's own location
+  // stays in the browser and only moves the map; telemetry carries the view and permission only.
+  const LIVE_WATCH_VIEWS = Object.freeze({ HOST: 'a', YOU: 'b', BOTH: 'c' });
+  const LIVE_WATCH_ACCESS = Object.freeze({ NOT_ASKED: 'not_asked', ALLOWED: 'granted', DENIED: 'denied' });
+  const LIVE_WATCH_STRINGS = Object.freeze({
+    locationOff: 'Turn on location to see yourself on the map',
+    locationNote: "Your location stays on this device and isn't shared.",
+    locateYou: 'Show your location',
+    locateEveryone: 'Show everyone',
+    locateHost: 'Show %1$s',
+    locateHostNoName: "Show the person you're watching",
+  });
+
+  function nextLiveWatchView(current, access) {
+    if (access !== LIVE_WATCH_ACCESS.ALLOWED) return LIVE_WATCH_VIEWS.HOST;
+    if (current === LIVE_WATCH_VIEWS.HOST) return LIVE_WATCH_VIEWS.YOU;
+    if (current === LIVE_WATCH_VIEWS.YOU) return LIVE_WATCH_VIEWS.BOTH;
+    return LIVE_WATCH_VIEWS.HOST;
+  }
+
+  function liveWatchNeedsPermissionPrompt(current, access) {
+    return current === LIVE_WATCH_VIEWS.HOST && access === LIVE_WATCH_ACCESS.NOT_ASKED;
+  }
+
+  function liveWatchShowsPrivacyNote(view, access) {
+    return access === LIVE_WATCH_ACCESS.ALLOWED && (view === LIVE_WATCH_VIEWS.YOU || view === LIVE_WATCH_VIEWS.BOTH);
+  }
+
+  function liveWatchAccessibilityLabel(current, access, hostName) {
+    const upcoming = access === LIVE_WATCH_ACCESS.DENIED
+      ? LIVE_WATCH_VIEWS.HOST
+      : nextLiveWatchView(current, LIVE_WATCH_ACCESS.ALLOWED);
+    if (upcoming === LIVE_WATCH_VIEWS.YOU) return LIVE_WATCH_STRINGS.locateYou;
+    if (upcoming === LIVE_WATCH_VIEWS.BOTH) return LIVE_WATCH_STRINGS.locateEveryone;
+    const name = typeof hostName === 'string' ? hostName.trim() : '';
+    return name ? LIVE_WATCH_STRINGS.locateHost.replace('%1$s', name) : LIVE_WATCH_STRINGS.locateHostNoName;
+  }
+
+  function isValidLatLng(point) {
+    return Array.isArray(point) && point.length >= 2 &&
+      Number.isFinite(point[0]) && Number.isFinite(point[1]) &&
+      point[0] >= -90 && point[0] <= 90 && point[1] >= -180 && point[1] <= 180;
+  }
+
+  /** [lat, lng] points to frame for the active view; empty until a fix is available. */
+  function liveWatchPointsForBounds(view, host, you) {
+    const h = isValidLatLng(host) ? [host[0], host[1]] : null;
+    const y = isValidLatLng(you) ? [you[0], you[1]] : null;
+    if (view === LIVE_WATCH_VIEWS.YOU) return y ? [y] : [];
+    if (view === LIVE_WATCH_VIEWS.BOTH) return [h, y].filter(Boolean);
+    return h ? [h] : [];
+  }
+
+  /** The only properties `live_watch_locate` may carry, or null for anything else. */
+  function liveWatchLocateProperties(view, access) {
+    const views = Object.values(LIVE_WATCH_VIEWS);
+    const accesses = Object.values(LIVE_WATCH_ACCESS);
+    if (!views.includes(view) || !accesses.includes(access)) return null;
+    return { view, permission: access };
+  }
+
   function formatElapsedDuration(startedAt, endedAt, referenceNowMs) {
     if (!startedAt) return null;
     const startMs = typeof startedAt === 'number' ? startedAt : new Date(startedAt).getTime();
@@ -847,6 +980,13 @@
     shouldUpdateContinuousHeading,
     parseLiveSessionPath,
     isValidSessionId,
+    isValidInviteToken,
+    extractValidInviteToken,
+    stripUrlFragment,
+    getLiveRideActivityCopy,
+    sanitizeLiveRideMetadata,
+    formatLiveRideCounts,
+    countBucket,
     detectPlatform,
     MIN_WATCHER_INVITE_APP_VERSION,
     buildNativeDeepLink,
@@ -869,6 +1009,15 @@
     formatRecenterButtonLabel,
     formatRecenterAccessibilityLabel,
     shouldResumeFollowMode,
+    LIVE_WATCH_VIEWS,
+    LIVE_WATCH_ACCESS,
+    LIVE_WATCH_STRINGS,
+    nextLiveWatchView,
+    liveWatchNeedsPermissionPrompt,
+    liveWatchShowsPrivacyNote,
+    liveWatchAccessibilityLabel,
+    liveWatchPointsForBounds,
+    liveWatchLocateProperties,
     formatElapsedDuration,
     formatDeadlineStatus,
     computePathDistanceMeters,

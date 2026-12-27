@@ -1,7 +1,7 @@
 node_modules
 .env
 .vercel
-dist
+/dist
 public/firebase-config.js
 public/posthog-config.js
 .DS_Store

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
     parseLiveSessionPath,
     isValidSessionId,
+    extractValidInviteToken,
+    stripUrlFragment,
     detectPlatform,
     buildNativeDeepLink,
     buildAndroidIntentUrl,
@@ -222,6 +224,28 @@ describe('Deep Link Path Resolution & Session Validation (CIE-004 & CIE-033)', (
                 watcherCode: 'ABC12345',
             });
             assert.equal(iosWatcher.deepLinkUrl, 'trackme://live/watcher?code=ABC12345&inviterName=Priya');
+        });
+
+        it('validates invite fragments and preserves valid tokens in native links only', () => {
+            const validToken = 'AbCdEfGhIjKlMnOpQrStUv';
+            assert.equal(extractValidInviteToken(`#${validToken}`), validToken);
+            assert.equal(extractValidInviteToken(validToken), validToken);
+            assert.equal(extractValidInviteToken('#too-short'), '');
+            assert.equal(extractValidInviteToken('#<script>alert(1)</script>'), '');
+            assert.equal(stripUrlFragment(`https://trackme.shvms.in/live/sess_99#${validToken}`), 'https://trackme.shvms.in/live/sess_99');
+
+            const iosLink = buildNativeDeepLink('sess_99', 'Alex', null, `#${validToken}`);
+            assert.equal(iosLink, `trackme://live/sess_99?name=Alex#${validToken}`);
+            assert.equal(buildNativeDeepLink('sess_99', 'Alex', null, '#invalid'), 'trackme://live/sess_99?name=Alex');
+
+            const androidIntent = buildAndroidIntentUrl('sess_99', 'Alex', undefined, null, `#${validToken}`);
+            assert.ok(androidIntent.includes(`;S.token=${validToken};`));
+            assert.ok(androidIntent.includes('S.browser_fallback_url='));
+            const fallbackPart = androidIntent.split('S.browser_fallback_url=')[1];
+            assert.ok(!fallbackPart.includes(validToken), 'store fallback URL must never carry invite token');
+
+            const watcherAndroid = buildAndroidIntentUrl('watcher', 'Alex', undefined, 'CODE12', `#${validToken}`);
+            assert.ok(!watcherAndroid.includes('S.token='), 'watcher intent must never attach invite token');
         });
     });
 });

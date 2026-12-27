@@ -107,6 +107,7 @@ export interface GroupMember {
 
 /** The `group:{groupId}` value. Plaintext control fields the server needs to enforce rules. */
 export interface GroupRecord {
+  liveSessionId?: string;
   v: 1;
   groupId: string;
   ownerUid: string;

@@ -1,3 +1,4 @@
+import { allGroupKeys } from '../lib/group/model';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -227,6 +228,8 @@ test('leave deletes every group key when the last member goes', () => {
   // §5.1.5, nothing outlives the session. An empty group is not a group, and waiting for the TTL
   // would leave real session state alive for hours after the last person left.
   const leave = ALL_GROUP_SCRIPTS.find((s) => s.name === 'group:leave')!;
+  assertScriptArity(leave, allGroupKeys('group', 'hash', 'code'), ['uid']);
+  assert.match(code(leave.body), /HDEL', KEYS\[5\]/, 'status survives leave');
   const del = code(leave.body).match(/redis\.call\('DEL'[^)]*\)/);
   assert.ok(del, 'leave never deletes the group');
   for (let i = 1; i <= leave.keys; i++) {

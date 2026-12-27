@@ -28,23 +28,37 @@ export function isValidSessionId(sessionId: string): boolean {
     return TrackCore.isValidSessionId(sessionId);
 }
 
+export function extractValidInviteToken(rawHashOrToken?: string | null): string {
+    return TrackCore.extractValidInviteToken(rawHashOrToken);
+}
+
+export function stripUrlFragment(rawUrl?: string | null): string {
+    return TrackCore.stripUrlFragment(rawUrl);
+}
+
 export function detectPlatform(userAgent: string): 'ios' | 'android' | 'desktop' {
     return TrackCore.detectPlatform(userAgent);
 }
 
 export const MIN_WATCHER_INVITE_APP_VERSION: string = TrackCore.MIN_WATCHER_INVITE_APP_VERSION;
 
-export function buildNativeDeepLink(sessionId: string, riderName?: string | null, watcherCode?: string | null): string {
-    return TrackCore.buildNativeDeepLink(sessionId, riderName, watcherCode);
+export function buildNativeDeepLink(
+    sessionId: string,
+    riderName?: string | null,
+    watcherCode?: string | null,
+    inviteToken?: string | null,
+): string {
+    return TrackCore.buildNativeDeepLink(sessionId, riderName, watcherCode, inviteToken);
 }
 
 export function buildAndroidIntentUrl(
     sessionId: string,
     riderName?: string | null,
     fallbackUrl: string = TrackCore.STORE_URLS.android,
-    watcherCode?: string | null
+    watcherCode?: string | null,
+    inviteToken?: string | null,
 ): string {
-    return TrackCore.buildAndroidIntentUrl(sessionId, riderName, fallbackUrl, watcherCode);
+    return TrackCore.buildAndroidIntentUrl(sessionId, riderName, fallbackUrl, watcherCode, inviteToken);
 }
 
 export interface WatcherVersionNotice {
@@ -89,6 +103,7 @@ export function resolveSmartBannerData(options: {
     sessionId: string;
     riderName?: string | null;
     watcherCode?: string | null;
+    inviteToken?: string | null;
     dismissedTimestamp?: number | null;
     nowEpochMs?: number;
 }): SmartBannerData {

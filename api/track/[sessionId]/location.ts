@@ -1,6 +1,8 @@
+import { queuePairedUpdate } from '../../../lib/track/paired-session';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { hostRelayHint, pairedRosterKey, viewerLiveRide } from '../../../lib/track/live-ride';
 import { MultiErrorReply } from 'redis';
-import { getRedisClient } from '../../../lib/redis';
+import { getTrackRedisClient, sendRedisError } from '../../../lib/redis';
 import { AuthError, requireUser, sendAuthError } from '../../../lib/auth';
 import {
   appendPathPoint,
@@ -116,7 +118,7 @@ export default async function handler(
   }
 
   try {
-    const redis = await getRedisClient();
+    const redis = await getTrackRedisClient();
     
     const sessionDataStr = await redis.get(`session:${sessionId}`);
     if (!sessionDataStr) {
@@ -135,6 +137,8 @@ export default async function handler(
       for (const field of VIEWER_VISIBLE_FIELDS) {
         if (field in sessionData) viewerPayload[field] = sessionData[field];
       }
+      const liveRide = await viewerLiveRide(redis, sessionId, sessionData);
+      if (liveRide) viewerPayload.liveRide = liveRide;
       return response.status(200).json(viewerPayload);
     } 
     
@@ -279,9 +283,10 @@ export default async function handler(
       // Defensive fallback: If expiresAt was absent or clock skew caused <= 0, query redis.ttl
       if (remainingTtlSeconds <= 0) {
         const queriedTtl = await redis.ttl(`session:${sessionId}`);
-        if (queriedTtl > 0) {
-          remainingTtlSeconds = queriedTtl;
+        if (queriedTtl === -2 || queriedTtl === 0) {
+          return response.status(404).json({ error: 'Session expired' });
         }
+        remainingTtlSeconds = queriedTtl > 0 ? queriedTtl : 60;
       }
 
       // CIE-017 / V1.9.3 M-1: Persist updated session state and count non-stale active viewers
@@ -289,6 +294,8 @@ export default async function handler(
       // Ping already prunes expired viewers and sets viewersKey TTL, avoiding redundant Redis
       // write mutations (zRemRangeByScore) on every 5s location push ($0/mo Upstash budget).
       let rawViewerCount: unknown;
+      let rawRiders: unknown;
+      const rosterKey = pairedRosterKey(sessionData);
       const viewersKey = `session:${sessionId}:viewers`;
       const nowMs = Date.now();
       const cutoff = nowMs - STALE_VIEWER_WINDOW_MS;
@@ -296,19 +303,29 @@ export default async function handler(
 
       if (typeof redis.multi === 'function') {
         const multi = redis.multi();
-        if (remainingTtlSeconds > 0) {
+        if (sessionData.liveRide) {
+          if (typeof multi.eval !== 'function') return response.status(503).json({ code: 'REDIS_UNAVAILABLE' });
+          if (sessionData.status !== 'active') return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
+          queuePairedUpdate(multi, sessionId, sessionData.liveRide.groupId, sessionDataStr, JSON.stringify(sessionData));
+        } else {
           multi.set(`session:${sessionId}`, JSON.stringify(sessionData), {
             EX: remainingTtlSeconds,
           });
-        } else {
-          multi.set(`session:${sessionId}`, JSON.stringify(sessionData));
         }
         multi.zCount(viewersKey, cutoff, upperBound);
+        // One extra command on the existing host update. No idle group polling.
+        if (rosterKey) multi.hLen(rosterKey);
         try {
           const results = await multi.exec();
-          // results[0] = result of set ("OK")
+          if (sessionData.liveRide && results[0] === -1) {
+            return response.status(410).json({ code: 'LIVE_GROUP_GONE' });
+          }
+          if (sessionData.liveRide && results[0] === 0) {
+            return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
+          }
           // results[1] = result of zCount (active non-stale viewers count)
           rawViewerCount = results?.[1];
+          rawRiders = results?.[2];
         } catch (execErr) {
           // node-redis rejects the whole exec() when any queued command errors, but Redis has still
           // applied the others. If only the count failed, the location is saved: report presence as
@@ -316,16 +333,18 @@ export default async function handler(
           const onlyCountFailed =
             execErr instanceof MultiErrorReply && !execErr.errorIndexes.includes(0);
           if (!onlyCountFailed) throw execErr;
-          console.error('Active viewer count lookup error:', execErr);
+          if (sessionData.liveRide && (execErr.replies[0] as unknown) === -1) {
+            return response.status(410).json({ code: 'LIVE_GROUP_GONE' });
+          }
+          if (sessionData.liveRide && (execErr.replies[0] as unknown) === 0) {
+            return response.status(409).json({ code: 'LIVE_SESSION_CHANGED' });
+          }
+          rawViewerCount = execErr.replies[1];
+          rawRiders = execErr.replies[2];
         }
       } else {
-        if (remainingTtlSeconds > 0) {
-          await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-            EX: remainingTtlSeconds,
-          });
-        } else {
-          await redis.set(`session:${sessionId}`, JSON.stringify(sessionData));
-        }
+        if (sessionData.liveRide) return response.status(503).json({ code: 'REDIS_UNAVAILABLE' });
+        await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), { EX: remainingTtlSeconds });
         try {
           rawViewerCount = await redis.zCount(viewersKey, cutoff, upperBound);
         } catch (viewerErr) {
@@ -336,12 +355,14 @@ export default async function handler(
       return response.status(200).json({
         success: true,
         ...resolveViewerPresence(rawViewerCount, nowMs),
+        ...(rosterKey ? { liveRide: hostRelayHint(rawRiders) } : {}),
       });
     }
 
     return response.status(405).json({ error: 'Method Not Allowed' });
 
   } catch (error) {
+    if (sendRedisError(response, error)) return;
     if (sendAuthError(response, error)) return;
     console.error('Error handling location:', error);
     return response.status(500).json({ error: 'Internal Server Error' });

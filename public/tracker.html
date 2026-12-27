@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="apple-itunes-app" id="smartAppBanner" content="app-id=6800161248, app-argument=https://trackme.shvms.in/live/">
     <meta name="theme-color" content="#0b1320">
@@ -470,9 +471,42 @@
             flex-wrap: wrap;
         }
         .open-app-row:empty,
-        body.has-smart-banner:not(.is-watcher-invite) .open-app-row {
+        body.has-smart-banner:not(.is-watcher-invite):not(.is-live-ride) .open-app-row {
             display: none;
         }
+        .live-ride-meta {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px 8px;
+            margin-top: 6px;
+        }
+        .live-ride-meta[hidden] { display: none; }
+        .live-ride-activity-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: rgba(14, 165, 233, 0.14);
+            color: #0369a1;
+            border: 1px solid rgba(14, 165, 233, 0.35);
+            border-radius: 999px;
+            padding: 2px 9px;
+            font-size: 0.76em;
+            font-weight: 700;
+            line-height: 1.3;
+        }
+        .live-ride-activity-pill[hidden] { display: none; }
+        .live-ride-activity-pill svg {
+            width: 13px;
+            height: 13px;
+            flex-shrink: 0;
+        }
+        .live-ride-counts {
+            font-size: 0.8em;
+            font-weight: 600;
+            color: var(--hud-muted);
+        }
+        .live-ride-counts[hidden] { display: none; }
         .open-app-btn {
             display: inline-flex;
             align-items: center;
@@ -616,6 +650,56 @@
             line-height: 1.2;
         }
         .map-ctrl-btn[hidden] { display: none; }
+        /* TASK-474 (#artboard-LiveWeb / WatchYou / WatchAll): one round GPS button, bottom right. */
+        .watch-gps-btn {
+            width: 52px;
+            height: 52px;
+            margin-top: 4px;
+            border-radius: 50%;
+            border: 1px solid rgba(15, 23, 42, 0.08);
+            background: #ffffff;
+            color: #0f172a;
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            padding: 0;
+        }
+        .watch-gps-btn[hidden] { display: none; }
+        .watch-gps-btn:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
+        .watch-gps-btn svg { width: 26px; height: 26px; }
+        .watch-gps-btn .icon-viewfinder { display: none; }
+        .watch-gps-btn[data-view="b"],
+        .watch-gps-btn[data-view="c"] { color: #0b74b5; }
+        .watch-gps-btn[data-view="c"] .icon-crosshair { display: none; }
+        .watch-gps-btn[data-view="c"] .icon-viewfinder { display: block; }
+        .watch-note {
+            position: absolute;
+            right: 76px;
+            bottom: 40px;
+            z-index: 1050;
+            max-width: min(240px, calc(100vw - 150px));
+            background: rgba(15, 23, 42, 0.86);
+            color: #f8fafc;
+            border-radius: 10px;
+            padding: 6px 10px;
+            font-size: 12px;
+            line-height: 1.35;
+            text-align: right;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        }
+        .watch-note[hidden] { display: none; }
+        .leaflet-tooltip.watch-you-label {
+            background: #ffffff;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 999px;
+            padding: 2px 10px;
+            font-weight: 600;
+            box-shadow: none;
+        }
+        .leaflet-tooltip.watch-you-label::before { display: none; }
         .map-ctrl-btn svg {
             width: 14px;
             height: 14px;
@@ -813,6 +897,11 @@
                 border-color: rgba(148, 163, 184, 0.45);
                 color: #e2e8f0;
             }
+            .live-ride-activity-pill {
+                background: rgba(56, 189, 248, 0.2);
+                color: #7dd3fc;
+                border-color: rgba(56, 189, 248, 0.4);
+            }
             .watcher-version-notice {
                 background: rgba(120, 53, 15, 0.25);
                 border-color: rgba(245, 158, 11, 0.45);
@@ -903,6 +992,10 @@
                         <button type="button" id="connectionRetryBtn" class="retry-btn" style="display: none;" title="Retry connection" aria-label="Retry connection">Retry</button>
                     </div>
                     <div class="user-name" id="userNameText"></div>
+                    <div class="live-ride-meta" id="liveRideMetaRow" hidden>
+                        <span class="live-ride-activity-pill" id="liveRideActivityPill" hidden></span>
+                        <span class="live-ride-counts" id="liveRideCountsText" hidden></span>
+                    </div>
                 </div>
                 <div class="overlay-header-actions">
                     <button type="button" id="unitToggleBtn" class="overlay-icon-btn" aria-label="Toggle units between metric and imperial" title="Toggle units (km/h vs mph)">km/h</button>
@@ -956,6 +1049,7 @@
                 </div>
             </div>
         </div>
+        <div id="watchLocationNote" class="watch-note" role="status" aria-live="polite" hidden></div>
         <div class="map-controls" id="mapControls" hidden>
             <button type="button" id="shareBtn" class="map-ctrl-btn" aria-label="Share live ride link">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
@@ -969,13 +1063,9 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
                 <span>Low Data</span>
             </button>
-            <button type="button" id="followBtn" class="map-ctrl-btn active" hidden>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-                <span id="followBtnLabel">Follow</span>
-            </button>
-            <button type="button" id="fitRouteBtn" class="map-ctrl-btn" hidden>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-                <span>Fit Route</span>
+            <button type="button" id="watchGpsBtn" class="watch-gps-btn" data-view="a" aria-label="Show your location" hidden>
+                <svg class="icon-crosshair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><line x1="12" y1="1.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22.5"/><line x1="1.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22.5" y2="12"/></svg>
+                <svg class="icon-viewfinder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8"/><path d="M16 3h3.5A1.5 1.5 0 0 1 21 4.5V8"/><path d="M21 16v3.5a1.5 1.5 0 0 1-1.5 1.5H16"/><path d="M8 21H4.5A1.5 1.5 0 0 1 3 19.5V16"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="14" r="1.1" fill="currentColor" stroke="none"/></svg>
             </button>
         </div>
     </div>
@@ -1010,12 +1100,6 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="/js/tracker-core.js"></script>
     <script>
-        // Keep iOS Smart App Banner synced with the exact current session URL.
-        const smartAppBanner = document.getElementById('smartAppBanner');
-        if (smartAppBanner) {
-            smartAppBanner.setAttribute('content', `app-id=6800161248, app-argument=${window.location.href}`);
-        }
-
         // Extract and sanitize sessionId from URL (e.g., /live/abc-123 or /live/watcher)
         const parsedLivePath = TrackCore.parseLiveSessionPath(window.location.pathname);
         const rawSessionId = parsedLivePath.raw;
@@ -1024,6 +1108,24 @@
         const isWatcherInvite = sessionId === 'watcher';
         document.body?.classList?.toggle?.('is-watcher-invite', isWatcherInvite);
         const isValidSession = parsedLivePath.isValid;
+        // Validate any #fragment invite token strictly for native app deep-link handoff; never leak
+        // it to telemetry, store URLs, share links, metadata, or network logs (TASK-471).
+        let validatedInviteToken = !isWatcherInvite && isValidSession
+            ? TrackCore.extractValidInviteToken(window.location.hash)
+            : '';
+        let hasInviteFragment = Boolean(validatedInviteToken);
+        document.body?.classList?.toggle?.('is-live-ride', hasInviteFragment);
+
+        function syncSmartAppBannerMeta() {
+            const smartAppBanner = document.getElementById('smartAppBanner');
+            if (!smartAppBanner) return;
+            const cleanBaseHref = isValidSession && sessionId
+                ? `${window.location.origin}/live/${encodeURIComponent(sessionId)}${window.location.search || ''}`
+                : TrackCore.stripUrlFragment(window.location.href);
+            const bannerArg = validatedInviteToken ? `${cleanBaseHref}#${validatedInviteToken}` : cleanBaseHref;
+            smartAppBanner.setAttribute('content', `app-id=6800161248, app-argument=${bannerArg}`);
+        }
+        syncSmartAppBannerMeta();
 
         // CIE-030: Persistent interactive unit preference resolution
         const PREFERRED_UNITS_STORAGE_KEY = TrackCore.PREFERRED_UNITS_STORAGE_KEY;
@@ -1062,6 +1164,8 @@
 
         let currentRiderName = null;
         let isTripEnded = false;
+        let currentLiveRideMeta = null;
+        let liveRideOpenedEmitted = false;
 
         function syncGetAppCopy(riderName, ended) {
             if (isWatcherInvite) return;
@@ -1113,6 +1217,9 @@
 
             syncGetAppCopy(cleanName, Boolean(isStopped || isTripEnded));
 
+            if (typeof syncOpenAppButtonLinks === 'function') {
+                syncOpenAppButtonLinks(cleanName);
+            }
             if (typeof configureSmartAppBanner === 'function') {
                 configureSmartAppBanner(cleanName);
             }
@@ -1180,6 +1287,7 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 keepalive: true,
+                referrerPolicy: 'no-referrer',
                 body: JSON.stringify({
                     event,
                     distinctId: viewerId,
@@ -1195,9 +1303,20 @@
             }).catch(() => {});
         }
 
+        function emitLiveRideOpenedIfNeeded() {
+            if (liveRideOpenedEmitted || isWatcherInvite || !isValidSession || !sessionId) return;
+            if (!hasInviteFragment && !currentLiveRideMeta) return;
+            liveRideOpenedEmitted = true;
+            emitTelemetry('live_ride_opened', {
+                platform: 'web',
+                has_invite: hasInviteFragment,
+            });
+        }
+
         if (!isWatcherInvite && isValidSession && sessionId) {
             // TASK-360: Immediate page-view telemetry so viewers who land on ended/expired trips are not lost
             emitTelemetry('live_share_viewed');
+            emitLiveRideOpenedIfNeeded();
         } else if (!isValidSession || !sessionId) {
             // CIE-004: Missing or malformed session fallback recovery
             emitTelemetry('live_share_missing_session', { rawSessionId });
@@ -1216,6 +1335,112 @@
             if (userEl) userEl.innerText = 'TrackMe Live Share';
         }
 
+        function createLiveRideActivitySvg(activity) {
+            if (typeof document.createElementNS !== 'function') return null;
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(ns, 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('fill', 'none');
+            svg.setAttribute('stroke', 'currentColor');
+            svg.setAttribute('stroke-width', '2.1');
+            svg.setAttribute('stroke-linecap', 'round');
+            svg.setAttribute('stroke-linejoin', 'round');
+            svg.setAttribute('aria-hidden', 'true');
+            const add = (tag, attrs) => {
+                const el = document.createElementNS(ns, tag);
+                Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+                svg.appendChild(el);
+            };
+            if (activity === 'walk') {
+                add('circle', { cx: '13', cy: '4', r: '2' });
+                add('path', { d: 'M13 8l-2 6 3 4' });
+                add('path', { d: 'M9 19l2-5-2-3 3-3 3 2' });
+            } else if (activity === 'run') {
+                add('circle', { cx: '14', cy: '4', r: '2' });
+                add('path', { d: 'M6 12l4-3 3 2 4-2' });
+                add('path', { d: 'M10 14l-3 5' });
+                add('path', { d: 'M13 11l2 5 4 2' });
+            } else if (activity === 'car') {
+                add('path', { d: 'M5 11l2-5h10l2 5' });
+                add('rect', { x: '3', y: '11', width: '18', height: '6', rx: '2' });
+                add('circle', { cx: '7', cy: '17', r: '1.5' });
+                add('circle', { cx: '17', cy: '17', r: '1.5' });
+            } else {
+                add('circle', { cx: '5.5', cy: '16.5', r: '3.5' });
+                add('circle', { cx: '18.5', cy: '16.5', r: '3.5' });
+                add('path', { d: 'M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2z' });
+                add('path', { d: 'M12 16.5V13l-3-2 3-3 2 2h3' });
+            }
+            return svg;
+        }
+
+        function syncOpenAppButtonLinks(cleanName) {
+            const btn = document.getElementById('openAppBtn');
+            if (!btn || !sessionId || !isValidSession) return;
+            const playFallback = 'https://play.google.com/store/apps/details?id=in.shvms.trackme&referrer=utm_source%3Dlive_share_viewer%26utm_medium%3Dweb%26utm_campaign%3Dlive_tracker_open_app';
+            if (isWatcherInvite) {
+                btn.textContent = 'Accept Invite in TrackMe App';
+            } else if (!isTripEnded && (hasInviteFragment || currentLiveRideMeta)) {
+                btn.textContent = 'Open in TrackMe to join';
+            } else {
+                btn.textContent = 'Open in TrackMe App';
+            }
+            const watcherCode = isWatcherInvite ? (queryParams.get('code') || '') : null;
+            if (isAndroid) {
+                btn.href = TrackCore.buildAndroidIntentUrl(sessionId, cleanName, playFallback, watcherCode, validatedInviteToken);
+            } else if (isIOS) {
+                btn.href = TrackCore.buildNativeDeepLink(sessionId, cleanName, watcherCode, validatedInviteToken);
+            } else {
+                btn.href = '#getApp';
+            }
+        }
+
+        function updateLiveRideSummaryUi(rawLiveRide, isStopped) {
+            const parsed = !isWatcherInvite && !isStopped ? TrackCore.sanitizeLiveRideMetadata(rawLiveRide) : null;
+            currentLiveRideMeta = parsed;
+            const isLiveRideMode = !isWatcherInvite && !isStopped && (Boolean(parsed) || hasInviteFragment);
+            document.body?.classList?.toggle?.('is-live-ride', isLiveRideMode);
+
+            const rowEl = document.getElementById('liveRideMetaRow');
+            const pillEl = document.getElementById('liveRideActivityPill');
+            const countsEl = document.getElementById('liveRideCountsText');
+            if (rowEl && pillEl && countsEl) {
+                const countsText = parsed ? TrackCore.formatLiveRideCounts(parsed) : null;
+                if (parsed) {
+                    const icon = createLiveRideActivitySvg(parsed.activity);
+                    if (icon && typeof pillEl.replaceChildren === 'function') {
+                        const txt = document.createElement('span');
+                        txt.textContent = parsed.pillLabel;
+                        pillEl.replaceChildren(icon, txt);
+                    } else {
+                        pillEl.textContent = parsed.pillLabel;
+                    }
+                    pillEl.hidden = false;
+                } else {
+                    pillEl.hidden = true;
+                }
+                if (countsText) {
+                    countsEl.textContent = countsText;
+                    countsEl.hidden = false;
+                } else {
+                    countsEl.textContent = '';
+                    countsEl.hidden = true;
+                }
+                rowEl.hidden = pillEl.hidden && countsEl.hidden;
+            }
+
+            syncOpenAppButtonLinks(
+                currentRiderName || sanitizeRiderNameClient(queryParams.get('name')) || sanitizeRiderNameClient(queryParams.get('inviterName')),
+            );
+            if (typeof configureSmartAppBanner === 'function') {
+                configureSmartAppBanner(currentRiderName);
+            }
+            if (parsed) {
+                emitLiveRideOpenedIfNeeded();
+                revealGetApp(false);
+            }
+        }
+
         // Configure "Open in TrackMe App" CTA button for live sessions & watcher invites
         function configureOpenInAppButton() {
             const btn = document.getElementById('openAppBtn');
@@ -1230,29 +1455,11 @@
                 return;
             }
 
-            const playFallback = 'https://play.google.com/store/apps/details?id=in.shvms.trackme&referrer=utm_source%3Dlive_share_viewer%26utm_medium%3Dweb%26utm_campaign%3Dlive_tracker_open_app';
             const appStoreUrl = 'https://apps.apple.com/app/id6800161248?pt=128001612&ct=live_share_viewer_open_app&mt=8';
-
-            if (isWatcherInvite) {
-                btn.textContent = 'Accept Invite in TrackMe App';
-            }
-
-            if (isAndroid) {
-                const pathWithQuery = `${window.location.pathname}${window.location.search}`;
-                btn.href = `intent://trackme.shvms.in${pathWithQuery}#Intent;scheme=https;package=in.shvms.trackme;S.browser_fallback_url=${encodeURIComponent(playFallback)};end`;
-            } else if (isIOS) {
-                if (isWatcherInvite) {
-                    const code = queryParams.get('code') || '';
-                    const inviterName = queryParams.get('inviterName') || '';
-                    btn.href = `trackme://live/watcher?code=${encodeURIComponent(code)}&inviterName=${encodeURIComponent(inviterName)}`;
-                } else {
-                    const cleanName = sanitizeRiderNameClient(queryParams.get('name'));
-                    const nameParam = cleanName ? `?name=${encodeURIComponent(cleanName)}` : '';
-                    btn.href = `trackme://live/${encodeURIComponent(sessionId)}${nameParam}`;
-                }
-            } else {
-                btn.href = '#getApp';
-            }
+            const initialName = isWatcherInvite
+                ? (queryParams.get('inviterName') || '')
+                : sanitizeRiderNameClient(queryParams.get('name'));
+            syncOpenAppButtonLinks(initialName);
 
             btn.addEventListener('click', (event) => {
                 emitTelemetry('open_in_app_tapped', { isWatcherInvite });
@@ -1305,27 +1512,24 @@
                 if (subEl) {
                     subEl.textContent = `Requires TrackMe v${TrackCore.MIN_WATCHER_INVITE_APP_VERSION || '1.9.3'}+ · Update app if invite doesn't open`;
                 }
+            } else if (!isTripEnded && (hasInviteFragment || currentLiveRideMeta)) {
+                const noun = currentLiveRideMeta ? currentLiveRideMeta.noun : 'live ride';
+                if (titleEl) {
+                    titleEl.textContent = cleanName ? `${cleanName}'s ${noun}` : 'TrackMe Live Ride';
+                }
+                if (subEl) {
+                    subEl.textContent = 'Open in TrackMe to join';
+                }
             } else if (cleanName && titleEl) {
                 titleEl.textContent = `Track ${cleanName}'s Live Ride`;
             }
 
             const playFallback = 'https://play.google.com/store/apps/details?id=in.shvms.trackme&referrer=utm_source%3Dlive_share_smart_banner%26utm_medium%3Dweb%26utm_campaign%3Dlive_tracker';
             const appStoreUrl = 'https://apps.apple.com/app/id6800161248?pt=128001612&ct=live_share_smart_banner&mt=8';
-
-            let deepLink = '';
-            if (isAndroid) {
-                const pathWithQuery = `${window.location.pathname}${window.location.search}`;
-                deepLink = `intent://trackme.shvms.in${pathWithQuery}#Intent;scheme=https;package=in.shvms.trackme;S.browser_fallback_url=${encodeURIComponent(playFallback)};end`;
-            } else if (isIOS) {
-                if (isWatcherInvite) {
-                    const code = queryParams.get('code') || '';
-                    const inviterName = queryParams.get('inviterName') || '';
-                    deepLink = `trackme://live/watcher?code=${encodeURIComponent(code)}&inviterName=${encodeURIComponent(inviterName)}`;
-                } else {
-                    const nameParam = cleanName ? `?name=${encodeURIComponent(cleanName)}` : '';
-                    deepLink = `trackme://live/${encodeURIComponent(sessionId)}${nameParam}`;
-                }
-            }
+            const watcherCode = isWatcherInvite ? (queryParams.get('code') || '') : null;
+            const deepLink = isAndroid
+                ? TrackCore.buildAndroidIntentUrl(sessionId, cleanName, playFallback, watcherCode, validatedInviteToken)
+                : TrackCore.buildNativeDeepLink(sessionId, cleanName, watcherCode, validatedInviteToken);
 
             ctaBtn.href = deepLink;
             ctaBtn.onclick = () => {
@@ -1739,7 +1943,7 @@
                     basePollMs,
                     300000
                 );
-                return throttle.pollDelayMs;
+                return Math.max(throttle.pollDelayMs, isCrowdedRide() ? 15000 : 0);
             }
 
             const formatPowerSaveCadenceNotice = TrackCore.formatPowerSaveCadenceNotice;
@@ -1785,7 +1989,7 @@
 
             window.shareLocation = function(lat, lon, username, timestamp) {
                 emitTelemetry('share_location_clicked', { username });
-                const liveUrl = window.location.href;
+                const liveUrl = TrackCore.stripUrlFragment(window.location.href);
                 const googleMapsLink = `https://maps.google.com/?q=${lat},${lon}`;
                 const appleMapsLink = `https://maps.apple.com/?q=${lat},${lon}`;
                 const timeString = new Date(timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
@@ -1806,6 +2010,27 @@
             let isFetchInProgress = false;
             let fetchTimeoutId = null;
             let pingTimeoutId = null;
+            let isPingInProgress = false;
+            let busyUntil = 0;
+
+            function isCrowdedRide() {
+                return (currentLiveRideMeta?.watchers ?? 0) >= 4;
+            }
+
+            // A busy session is still live. Recheck admission before resuming location reads.
+            function pauseForCapacity(response) {
+                const retrySeconds = Number(response.headers?.get('Retry-After'));
+                const delay = Number.isFinite(retrySeconds) ? Math.max(60, retrySeconds) : 60;
+                busyUntil = Math.max(busyUntil, Date.now() + delay * 1000);
+                stopPollingTimers();
+                const message = 'Live tracking is busy. Try again later or wait for an automatic retry.';
+                document.getElementById('statusText').innerText = 'Live tracking busy';
+                document.getElementById('statusText').className = 'status delayed';
+                document.getElementById('detailsText').innerText = message;
+                document.getElementById('connectionRetryBtn').style.display = 'none';
+                announceA11y(message);
+                scheduleNextPing(0);
+            }
 
             // CIE-007: Online / Offline Viewer State Management
             let isViewerOnline = typeof navigator !== 'undefined' && 'onLine' in navigator ? navigator.onLine : true;
@@ -1816,7 +2041,7 @@
 
             // CIE-019: Manual Refresh & Connection Retry Trigger
             function manualRefresh(triggerSource) {
-                if (isTripEnded) return;
+                if (isTripEnded || busyUntil) return;
                 emitTelemetry('live_share_viewer_manual_refresh', { sessionId, trigger: triggerSource });
                 const staleBtn = document.getElementById('staleRefreshBtn');
                 const retryBtn = document.getElementById('connectionRetryBtn');
@@ -1891,19 +2116,20 @@
                     isLowDataMode: Boolean(window.isLowDataMode),
                     isBackground: Boolean(document.hidden),
                     isViewerIdle: Boolean(throttle && throttle.isInactive),
+                    isCrowded: isCrowdedRide(),
                 });
             }
 
             function scheduleNextFetch(delayMs) {
-                if (isTripEnded) return;
+                if (isTripEnded || document.hidden || busyUntil) return;
                 if (fetchTimeoutId) clearTimeout(fetchTimeoutId);
                 fetchTimeoutId = setTimeout(fetchLocation, delayMs);
             }
 
             function scheduleNextPing(delayMs = getViewerPingDelayMs()) {
-                if (isTripEnded) return;
+                if (isTripEnded || document.hidden) return;
                 if (pingTimeoutId) clearTimeout(pingTimeoutId);
-                pingTimeoutId = setTimeout(pingPresence, delayMs);
+                pingTimeoutId = setTimeout(pingPresence, Math.max(delayMs, busyUntil - Date.now()));
             }
 
             function stopPollingTimers() {
@@ -1912,13 +2138,19 @@
             }
 
             async function pingPresence() {
-                if (isTripEnded) return;
+                if (isTripEnded || document.hidden || isPingInProgress) return;
+                if (busyUntil > Date.now()) {
+                    scheduleNextPing(0);
+                    return;
+                }
                 // Suppress presence pinging if viewer is offline or connectivity is unstable ($0/mo cost mandate)
-                if (TrackCore.shouldSkipPresencePing(consecutiveFetchErrors, isViewerOnline)) {
+                if (TrackCore.shouldSkipPresencePing(busyUntil ? 0 : consecutiveFetchErrors, isViewerOnline)) {
                     scheduleNextPing(getViewerPingDelayMs());
                     return;
                 }
                 let terminalPingState = false;
+                const checkingAdmission = Boolean(busyUntil);
+                isPingInProgress = true;
                 try {
                     const response = await fetch(`/api/track/${sessionId}/ping`, {
                         method: 'POST',
@@ -1926,8 +2158,13 @@
                         body: JSON.stringify({ viewerId })
                     });
 
+                    if (isTripEnded) return;
                     if (response.ok) {
                         consecutivePingErrors = 0;
+                        if (checkingAdmission) {
+                            busyUntil = 0;
+                            fetchLocation();
+                        }
                     } else {
                         if (response.status === 404) {
                             finishFirstViewerWait(null);
@@ -1941,13 +2178,9 @@
                             revealGetApp(true);
                             return;
                         }
-                        if (response.status === 429) {
+                        if (response.status === 429 || response.status === 503) {
                             terminalPingState = true;
-                            document.getElementById('statusText').innerText = 'Session Full';
-                            document.getElementById('statusText').className = 'status offline';
-                            document.getElementById('detailsText').innerText = 'Maximum number of viewers reached. Try again later.';
-                            stopPollingTimers();
-                            revealGetApp(true);
+                            pauseForCapacity(response);
                             return;
                         }
                         consecutivePingErrors++;
@@ -1956,6 +2189,7 @@
                     consecutivePingErrors++;
                     console.error('Ping failed:', err);
                 } finally {
+                    isPingInProgress = false;
                     if (!isTripEnded && !terminalPingState) {
                         scheduleNextPing(getViewerPingDelayMs());
                     }
@@ -2041,7 +2275,8 @@
 
                 if (data.lastLocation) {
                     const { timestamp, batteryLevel, speed, powerSaveMode } = data.lastLocation;
-                    const speedKmh = typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 ? (speed * 3.6) : null;
+                    // API contract: Android & iOS (1.9.6–1.9.8) report lastLocation.speed in km/h (already ×3.6 from m/s).
+                    const speedKmh = typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 ? speed : null;
                     const rawTimeAgo = Math.round((new Date() - new Date(timestamp)) / 1000);
                     const timeAgo = Math.max(0, Number.isFinite(rawTimeAgo) ? rawTimeAgo : 0);
                     const timeAgoStr = timeAgo < 60 ? `${timeAgo}s ago` : `${Math.round(timeAgo/60)}m ago`;
@@ -2167,7 +2402,7 @@
             }
 
             async function fetchLocation() {
-                if (isTripEnded || isFetchInProgress) return;
+                if (isTripEnded || isFetchInProgress || document.hidden || busyUntil) return;
                 if (!isViewerOnline) {
                     scheduleNextFetch(5000);
                     return;
@@ -2176,6 +2411,7 @@
                 const pollStartMs = Date.now();
                 try {
                     const response = await fetch(`/api/track/${sessionId}/location`);
+                    if (isTripEnded || busyUntil) return;
                     const pollLatencyMs = Math.max(0, Math.round(Date.now() - pollStartMs));
                     if (!response.ok) {
                         const errCode = response.status === 404 ? 'not_found_or_expired' : (response.status === 429 ? 'rate_limited' : (response.status >= 500 ? 'server_error' : 'unknown'));
@@ -2186,6 +2422,8 @@
                             });
                         }
                         if (response.status === 404) {
+                            isTripEnded = true;
+                            updateLiveRideSummaryUi(null, true);
                             document.getElementById('statusText').innerText = 'Session Expired';
                             document.getElementById('statusText').className = 'status offline';
                             const timeStr = window.lastKnownDuration ? `Location was shared for ${window.lastKnownDuration} minutes and time elapsed.` : 'Location sharing time elapsed or session ended.';
@@ -2194,18 +2432,15 @@
                             revealGetApp(true);
                             return;
                         }
-                        if (response.status === 429) {
-                            document.getElementById('statusText').innerText = 'Session Full';
-                            document.getElementById('statusText').className = 'status offline';
-                            document.getElementById('detailsText').innerText = 'Maximum number of viewers reached. Try again later.';
-                            stopPollingTimers();
-                            revealGetApp(true);
+                        if (response.status === 429 || response.status === 503) {
+                            pauseForCapacity(response);
                             return;
                         }
                         throw new Error(`HTTP ${response.status}`);
                     }
 
                     const data = await response.json();
+                    if (isTripEnded || busyUntil) return;
                     window.lastReceivedSnapshot = data;
                     consecutiveFetchErrors = 0;
                     dismissNetworkToast();
@@ -2251,6 +2486,10 @@
                     const isStopped = data.status === 'stopped' || data.status === 'ended';
                     const pauseState = evaluateLivePauseState(data);
                     const isRiderPaused = pauseState.isPaused;
+                    if (isStopped) {
+                        isTripEnded = true;
+                    }
+                    updateLiveRideSummaryUi(data.liveRide, isStopped);
 
                     if (data.lastLocation) {
                         const { lat, batteryLevel, speed, timestamp, powerSaveMode, heading } = data.lastLocation;
@@ -2286,6 +2525,8 @@
                             }
                         }
                         window.lastTrailPoints = trailPoints;
+                        // Kept for the follow pan below: it measured the new fix against itself (always 0 m).
+                        const previousRiderPos = window.lastRiderPos;
                         window.lastRiderPos = pos;
 
                         // Start pin at first breadcrumb point
@@ -2417,23 +2658,26 @@
                                 5000,
                                 300000
                             );
-                            const distMeters = window.lastRiderPos ? map.distance(window.lastRiderPos, pos) : 999;
+                            const distMeters = previousRiderPos ? map.distance(previousRiderPos, pos) : 999;
                             if (!isRiderPaused && distMeters >= 3.0) {
-                                map.panTo(pos, { animate: !isReducedMotionPreferred() && throttle.shouldAnimateMap });
+                                // TASK-474: A follows the host, C keeps host and watcher framed, B stays on the watcher.
+                                if (typeof applyWatchCamera === 'function' && liveWatch.view !== TrackCore.LIVE_WATCH_VIEWS.HOST) {
+                                    if (liveWatch.view === TrackCore.LIVE_WATCH_VIEWS.BOTH) applyWatchCamera(false, pos);
+                                } else {
+                                    map.panTo(pos, { animate: !isReducedMotionPreferred() && throttle.shouldAnimateMap });
+                                }
                             }
                         }
 
                         const mapControls = document.getElementById('mapControls');
-                        const followBtn = document.getElementById('followBtn');
-                        const fitRouteBtn = document.getElementById('fitRouteBtn');
+                        const watchGpsBtn = document.getElementById('watchGpsBtn');
                         const dirBtn = document.getElementById('directionsBtn');
-                        if (mapControls && followBtn && fitRouteBtn) {
+                        if (mapControls && watchGpsBtn) {
                             mapControls.hidden = false;
-                            followBtn.hidden = isStopped;
-                            fitRouteBtn.hidden = trailPoints.length < 2;
+                            watchGpsBtn.hidden = false;
                             if (dirBtn) dirBtn.hidden = !window.lastRiderPos;
-                            if (typeof updateFollowButtonState === 'function') {
-                                updateFollowButtonState();
+                            if (typeof updateWatchGpsButton === 'function') {
+                                updateWatchGpsButton();
                             }
                         }
 
@@ -2636,11 +2880,14 @@
                                 destinationBadge.style.display = 'none';
                             }
                         }
+                        updateSocialMetadata(data.username, false);
                         updateDeadlineBadge(data.deadlineAt || data.etaAt, false);
                         document.getElementById('statusText').innerText = 'Waiting...';
                         document.getElementById('statusText').className = 'status delayed';
                         document.getElementById('userNameText').innerText = `${data.username || 'Anonymous'}'s Live Location`;
-                        document.getElementById('detailsText').innerText = 'Session active, waiting for first location ping from rider.';
+                        document.getElementById('detailsText').innerText = currentLiveRideMeta
+                            ? 'Session active · Waiting for host update.'
+                            : 'Session active, waiting for first location ping from rider.';
                     }
                     if (!isStopped) {
                         const psMode = Boolean(data && data.lastLocation && data.lastLocation.powerSaveMode);
@@ -2650,6 +2897,7 @@
                         scheduleNextFetch(nextPollDelay);
                     }
                 } catch (err) {
+                    if (isTripEnded || busyUntil) return;
                     console.error('Location fetch error:', err);
                     if (consecutiveFetchErrors === 0) {
                         const errMsg = (err && (err.message || err.name || String(err))) || '';
@@ -2693,68 +2941,248 @@
             window.lastRiderPos = null;
             window.lastUserInteractionEpochMs = Date.now();
 
-            const computeOffCenterDistanceMeters = TrackCore.computeOffCenterDistanceMeters;
-            const formatOffCenterDistance = TrackCore.formatOffCenterDistance;
-            const formatRecenterButtonLabel = TrackCore.formatRecenterButtonLabel;
-            const formatRecenterAccessibilityLabel = TrackCore.formatRecenterAccessibilityLabel;
-            const shouldResumeFollowMode = TrackCore.shouldResumeFollowMode;
+            // TASK-474 (SCOPE_1.9.8 §14.1): the watcher GPS button. A host -> B you -> C both -> A.
+            // The watcher's position never leaves this page: no fetch, no storage, no telemetry.
+            const WATCH_VIEWS = TrackCore.LIVE_WATCH_VIEWS;
+            const WATCH_ACCESS = TrackCore.LIVE_WATCH_ACCESS;
+            const liveWatch = {
+                view: WATCH_VIEWS.HOST,
+                access: WATCH_ACCESS.NOT_ASKED,
+                you: null,
+                watchId: null,
+                marker: null,
+                centerOnNextFix: false,
+                prompting: false,
+            };
 
-            function updateFollowButtonState() {
-                const followBtn = document.getElementById('followBtn');
-                if (!followBtn) return;
-                const followLabelEl = document.getElementById('followBtnLabel');
-                const setFollowText = (text) => {
-                    if (followLabelEl) {
-                        followLabelEl.textContent = text;
-                    } else {
-                        followBtn.textContent = text;
-                    }
-                };
-                followBtn.classList.toggle('active', Boolean(window.isFollowingRider));
-                if (window.isFollowingRider || !window.lastRiderPos) {
-                    setFollowText('Follow');
-                    followBtn.setAttribute('aria-label', 'Follow rider');
-                } else {
-                    const center = map.getCenter();
-                    const distMeters = computeOffCenterDistanceMeters(center.lat, center.lng, window.lastRiderPos[0], window.lastRiderPos[1]);
-                    const isImperial = activeUnitSystem === 'imperial';
-                    const label = formatRecenterButtonLabel(distMeters, isImperial, 250, 'Follow');
-                    const a11y = formatRecenterAccessibilityLabel(distMeters, isImperial, 250, 'Follow rider');
-                    setFollowText(label);
-                    followBtn.setAttribute('aria-label', a11y);
+            function hasWatcherGeolocation() {
+                return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
+            }
+
+            if (hasWatcherGeolocation() && navigator.permissions && typeof navigator.permissions.query === 'function') {
+                navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+                    const fromState = (state) => {
+                        if (state === 'granted') return WATCH_ACCESS.ALLOWED;
+                        if (state === 'denied') return WATCH_ACCESS.DENIED;
+                        return WATCH_ACCESS.NOT_ASKED;
+                    };
+                    liveWatch.access = fromState(status.state);
+                    updateWatchGpsButton();
+                    status.onchange = () => {
+                        liveWatch.access = fromState(status.state);
+                        if (liveWatch.access !== WATCH_ACCESS.ALLOWED && liveWatch.view !== WATCH_VIEWS.HOST) {
+                            setWatchView(WATCH_VIEWS.HOST);
+                        }
+                        updateWatchGpsButton();
+                    };
+                }).catch(() => {});
+            }
+
+            function emitWatchLocate(view, access) {
+                const properties = TrackCore.liveWatchLocateProperties(view, access);
+                if (!properties) return;
+                fetch('/api/telemetry/event', {
+                    method: 'POST', keepalive: true, referrerPolicy: 'no-referrer',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ event: 'live_watch_locate', properties }),
+                }).catch(() => {});
+            }
+
+            function showWatchNote(text) {
+                const note = document.getElementById('watchLocationNote');
+                if (!note) return;
+                note.textContent = text || '';
+                note.hidden = !text;
+            }
+
+            function updateWatchGpsButton() {
+                const btn = document.getElementById('watchGpsBtn');
+                if (btn) {
+                    btn.setAttribute('data-view', liveWatch.view);
+                    btn.setAttribute('aria-label', TrackCore.liveWatchAccessibilityLabel(
+                        liveWatch.view, liveWatch.access, sanitizeRiderNameClient(currentRiderName)));
+                    btn.setAttribute('aria-pressed', window.isFollowingRider ? 'true' : 'false');
+                }
+                if (TrackCore.liveWatchShowsPrivacyNote(liveWatch.view, liveWatch.access)) {
+                    showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationNote);
+                } else if (liveWatch.access !== WATCH_ACCESS.DENIED) {
+                    showWatchNote('');
                 }
             }
 
-            map.on('dragstart zoomstart', () => {
+            function renderWatcherMarker() {
+                const showYou = liveWatch.you && liveWatch.view !== WATCH_VIEWS.HOST;
+                if (!showYou) {
+                    if (liveWatch.marker) {
+                        liveWatch.marker.remove();
+                        liveWatch.marker = null;
+                    }
+                    return;
+                }
+                if (!liveWatch.marker) {
+                    liveWatch.marker = L.circleMarker(liveWatch.you, {
+                        radius: 7, color: '#cbd5e1', weight: 6, opacity: 0.9,
+                        fillColor: '#0f172a', fillOpacity: 1, interactive: false,
+                    }).addTo(map);
+                    liveWatch.marker.bindTooltip('You', {
+                        permanent: true, direction: 'right', offset: [12, 0], className: 'watch-you-label',
+                    });
+                } else {
+                    liveWatch.marker.setLatLng(liveWatch.you);
+                }
+            }
+
+            function applyWatchCamera(force, hostOverride) {
+                if (!map) return;
+                if (!force && !window.isFollowingRider) return;
+                const host = hostOverride || window.lastRiderPos;
+                const points = TrackCore.liveWatchPointsForBounds(liveWatch.view, host, liveWatch.you);
+                if (points.length === 0) {
+                    if (force) liveWatch.centerOnNextFix = true;
+                    return;
+                }
+                const animate = !isReducedMotionPreferred();
+                if (points.length === 1) {
+                    if (force) {
+                        map.setView(points[0], Math.max(map.getZoom(), 15), { animate });
+                    } else {
+                        map.panTo(points[0], { animate });
+                    }
+                } else {
+                    map.fitBounds(L.latLngBounds(points), watchFitOptions(animate));
+                }
+            }
+
+            // C frames host and watcher in the part of the map the ride card and controls leave open.
+            function watchFitOptions(animate) {
+                let top = 70;
+                try {
+                    const mapBox = document.getElementById('map')?.getBoundingClientRect?.();
+                    const cardBox = document.getElementById('overlay')?.getBoundingClientRect?.();
+                    if (mapBox && cardBox && cardBox.height > 0 && cardBox.bottom > mapBox.top) {
+                        top = Math.min(mapBox.height * 0.6, cardBox.bottom - mapBox.top + 32);
+                    }
+                } catch (_) {}
+                return { paddingTopLeft: [48, top], paddingBottomRight: [124, 100], maxZoom: 16, animate };
+            }
+
+            function stopWatcherLocation() {
+                if (liveWatch.watchId !== null && hasWatcherGeolocation()) {
+                    navigator.geolocation.clearWatch(liveWatch.watchId);
+                }
+                liveWatch.watchId = null;
+            }
+
+            function onWatcherFix(position) {
+                const coords = position && position.coords;
+                if (!coords || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return;
+                const previous = liveWatch.you;
+                liveWatch.you = [coords.latitude, coords.longitude];
+                renderWatcherMarker();
+                if (liveWatch.centerOnNextFix) {
+                    liveWatch.centerOnNextFix = false;
+                    applyWatchCamera(true);
+                } else if (!previous || map.distance(previous, liveWatch.you) >= 3.0) {
+                    applyWatchCamera(false);
+                }
+            }
+
+            function onWatcherLocationError(error) {
+                if (error && error.code === 1) {
+                    liveWatch.access = WATCH_ACCESS.DENIED;
+                    setWatchView(WATCH_VIEWS.HOST);
+                    showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationOff);
+                }
+            }
+
+            function startWatcherLocation() {
+                if (liveWatch.watchId !== null || !hasWatcherGeolocation() || document.hidden) return;
+                liveWatch.watchId = navigator.geolocation.watchPosition(onWatcherFix, onWatcherLocationError, {
+                    enableHighAccuracy: false, maximumAge: 10000, timeout: 20000,
+                });
+            }
+
+            function setWatchView(view) {
+                liveWatch.view = view;
+                if (view === WATCH_VIEWS.HOST) {
+                    stopWatcherLocation();
+                    liveWatch.you = null;
+                    liveWatch.centerOnNextFix = false;
+                } else {
+                    startWatcherLocation();
+                }
+                renderWatcherMarker();
+                updateWatchGpsButton();
+            }
+
+            function stopFollowingForUserGesture() {
+                if (!window.isFollowingRider) return;
                 window.isFollowingRider = false;
                 window.lastUserInteractionEpochMs = Date.now();
-                updateFollowButtonState();
-            });
+                updateWatchGpsButton();
+            }
 
-            map.on('moveend', () => {
-                if (!window.isFollowingRider) {
-                    updateFollowButtonState();
+            // Dragging or zooming the map stops following until the next GPS tap (§14.1). Programmatic
+            // camera moves also fire zoomstart, so only user gestures count here.
+            map.on('dragstart', stopFollowingForUserGesture);
+            const mapEl = document.getElementById('map');
+            if (mapEl && typeof mapEl.addEventListener === 'function') {
+                mapEl.addEventListener('wheel', stopFollowingForUserGesture, { passive: true });
+                mapEl.addEventListener('dblclick', stopFollowingForUserGesture);
+                mapEl.addEventListener('touchstart', (event) => {
+                    if (event.touches && event.touches.length > 1) stopFollowingForUserGesture();
+                }, { passive: true });
+                mapEl.addEventListener('click', (event) => {
+                    if (event.target && typeof event.target.closest === 'function' && event.target.closest('.leaflet-control-zoom')) {
+                        stopFollowingForUserGesture();
+                    }
+                });
+            }
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) {
+                    stopWatcherLocation();
+                } else if (liveWatch.view !== WATCH_VIEWS.HOST && liveWatch.access === WATCH_ACCESS.ALLOWED) {
+                    startWatcherLocation();
                 }
             });
 
-            document.getElementById('followBtn')?.addEventListener('click', () => {
+            document.getElementById('watchGpsBtn')?.addEventListener('click', () => {
+                window.lastUserInteractionEpochMs = Date.now();
+                if (liveWatch.prompting) return;
+                if (TrackCore.liveWatchNeedsPermissionPrompt(liveWatch.view, liveWatch.access) && hasWatcherGeolocation()) {
+                    // First tap on A: the browser asks. Allowed -> B; not allowed -> stay on A with the note.
+                    liveWatch.prompting = true;
+                    navigator.geolocation.getCurrentPosition((position) => {
+                        liveWatch.prompting = false;
+                        liveWatch.access = WATCH_ACCESS.ALLOWED;
+                        window.isFollowingRider = true;
+                        liveWatch.centerOnNextFix = true;
+                        setWatchView(WATCH_VIEWS.YOU);
+                        onWatcherFix(position);
+                        emitWatchLocate(WATCH_VIEWS.YOU, WATCH_ACCESS.ALLOWED);
+                    }, (error) => {
+                        liveWatch.prompting = false;
+                        window.isFollowingRider = true;
+                        if (error && error.code === 1) {
+                            liveWatch.access = WATCH_ACCESS.DENIED;
+                            showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationOff);
+                            emitWatchLocate(WATCH_VIEWS.HOST, WATCH_ACCESS.DENIED);
+                        }
+                        setWatchView(WATCH_VIEWS.HOST);
+                        applyWatchCamera(true);
+                    }, { enableHighAccuracy: false, maximumAge: 10000, timeout: 20000 });
+                    return;
+                }
+                const access = hasWatcherGeolocation() ? liveWatch.access : WATCH_ACCESS.DENIED;
+                const next = TrackCore.nextLiveWatchView(liveWatch.view, access);
                 window.isFollowingRider = true;
-                window.lastUserInteractionEpochMs = Date.now();
-                updateFollowButtonState();
-                if (window.lastRiderPos) {
-                    map.setView(window.lastRiderPos, Math.max(map.getZoom(), 15), { animate: !isReducedMotionPreferred() });
+                if (access === WATCH_ACCESS.DENIED) {
+                    showWatchNote(TrackCore.LIVE_WATCH_STRINGS.locationOff);
                 }
-            });
-
-            document.getElementById('fitRouteBtn')?.addEventListener('click', () => {
-                window.isFollowingRider = false;
-                window.lastUserInteractionEpochMs = Date.now();
-                updateFollowButtonState();
-                if (window.lastTrailPoints && window.lastTrailPoints.length >= 2) {
-                    map.fitBounds(L.latLngBounds(window.lastTrailPoints), { padding: [70, 70], maxZoom: 16, animate: !isReducedMotionPreferred() });
-                } else if (window.lastRiderPos) {
-                    map.setView(window.lastRiderPos, 15, { animate: !isReducedMotionPreferred() });
-                }
+                setWatchView(next);
+                applyWatchCamera(true);
+                emitWatchLocate(next, access);
             });
 
             // CIE-043 & TASK-384: Share live ride or concluded trip summary button
@@ -2762,7 +3190,7 @@
                 const username = sanitizeRiderNameClient(window.lastKnownUserName) || sanitizeRiderNameClient(queryParams.get('name'));
                 const sharePayload = TrackCore.buildViewerForwardSharePayload({
                     riderName: username,
-                    url: window.location.href,
+                    url: TrackCore.stripUrlFragment(window.location.href),
                     isStopped: Boolean(isTripEnded),
                     stopKind: window.lastConcludedStopKind,
                     distanceStr: window.lastConcludedDistanceStr,
@@ -2854,16 +3282,8 @@
                 }, { passive: true });
             });
 
-            // CIE-040: Auto-resume follow mode after 20s inactivity during an active trip
-            setInterval(() => {
-                if (!window.isFollowingRider && !isTripEnded && window.lastRiderPos) {
-                    if (shouldResumeFollowMode(window.isFollowingRider, isTripEnded, window.lastUserInteractionEpochMs, Date.now(), 20000)) {
-                        window.isFollowingRider = true;
-                        updateFollowButtonState();
-                        map.panTo(window.lastRiderPos, { animate: !isReducedMotionPreferred() });
-                    }
-                }
-            }, 2500);
+            // CIE-040's 20 s auto-resume is gone: per SCOPE_1.9.8 §14.1 dragging stops following until the
+            // next GPS tap (TASK-474), matching the apps' watch view.
 
             // CIE-035: Device Orientation & Viewport Resize State Preservation
             let resizeDebounceTimer = null;
@@ -2875,7 +3295,11 @@
                     const previousZoom = map.getZoom();
                     map.invalidateSize({ pan: false });
                     if (window.isFollowingRider && window.lastRiderPos) {
-                        map.panTo(window.lastRiderPos, { animate: false });
+                        if (liveWatch.view === WATCH_VIEWS.HOST) {
+                            map.panTo(window.lastRiderPos, { animate: false });
+                        } else {
+                            applyWatchCamera(false);
+                        }
                     } else if (previousCenter) {
                         map.setView(previousCenter, previousZoom, { animate: false });
                     }
@@ -2899,7 +3323,6 @@
                 if (window.lastReceivedSnapshot) {
                     renderTelemetryDetails(window.lastReceivedSnapshot);
                 }
-                updateFollowButtonState();
             });
 
             document.addEventListener('visibilitychange', () => {
@@ -2911,7 +3334,6 @@
                     }
                     consecutiveFetchErrors = 0;
                     consecutivePingErrors = 0;
-                    isFetchInProgress = false;
                     stopPollingTimers();
                     const statusEl = document.getElementById('statusText');
                     if (statusEl && isViewerOnline && (statusEl.innerText.includes('Offline') || statusEl.innerText.includes('Error') || statusEl.innerText.includes('Connecting'))) {
@@ -3053,8 +3475,19 @@
                 hydrateViewerFromCache();
             }
 
+            window.addEventListener?.('hashchange', () => {
+                if (isWatcherInvite || !isValidSession) return;
+                validatedInviteToken = TrackCore.extractValidInviteToken(window.location.hash);
+                hasInviteFragment = Boolean(validatedInviteToken);
+                syncSmartAppBannerMeta();
+                updateLiveRideSummaryUi(currentLiveRideMeta, isTripEnded);
+            });
+
             // Fetch immediately, then poll adaptively while tab is visible
             if (sessionId && isValidSession) {
+                if (hasInviteFragment) {
+                    revealGetApp(false);
+                }
                 fetchLocation();
                 pingPresence();
             } else {
