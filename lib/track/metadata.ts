@@ -31,15 +31,17 @@ export function resolveLiveShareMetadata(options: {
   sessionId?: string | null;
   baseUrl?: string | null;
   isStopped?: boolean;
+  stopKind?: string | null;
 }): LiveShareMetadata {
   return TrackCore.resolveLiveShareMetadata(options);
 }
 
 export function buildViewerGetAppCopy(
   riderName?: string | null,
-  isStopped: boolean = false
+  isStopped: boolean = false,
+  stopKind?: string | null
 ): string {
-  return TrackCore.buildViewerGetAppCopy(riderName, isStopped);
+  return TrackCore.buildViewerGetAppCopy(riderName, isStopped, stopKind);
 }
 
 export type ConcludedStopKind = 'rider_confirmed' | 'auto_dwell_ended' | 'expired';

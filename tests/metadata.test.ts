@@ -4,6 +4,7 @@ import {
   buildLiveShareUrl,
   resolveLiveShareMetadata,
   buildViewerGetAppCopy,
+  buildViewerForwardSharePayload as buildSharePayload,
 } from '../lib/track/metadata';
 
 type TestCase = { name: string; fn: () => void | Promise<void> };
@@ -209,6 +210,42 @@ test('TASK-384: resolveConcludedSessionState distinguishes rider_confirmed, auto
     durationStr: '15m',
   });
   assert.strictEqual(autoDwellShare.text, "Shivam's shared trip auto-ended after stillness on TrackMe (15m)");
+});
+
+test('Live share time limit (29 Dec): a time limit says live sharing ended, never that the trip ended', () => {
+  assert.strictEqual(
+    buildViewerGetAppCopy('Shivam', true, 'expired'),
+    "Shivam's live sharing has ended · Track your own drives, rides & walks free with TrackMe"
+  );
+  assert.strictEqual(
+    buildViewerGetAppCopy(null, true, 'expired'),
+    'This live share has ended. Track your own rides and share live location free with TrackMe.'
+  );
+  assert.strictEqual(buildViewerGetAppCopy('Shivam', false, 'expired'),
+    'Following Shivam live · Get instant arrival & pause alerts in the free TrackMe app', 'only once stopped');
+  assert.strictEqual(buildViewerGetAppCopy('Shivam', true, 'rider_confirmed'),
+    "Shivam's trip has ended · Track your own drives, rides & walks free with TrackMe");
+
+  const named = resolveLiveShareMetadata({ riderName: 'Shivam', sessionId: 'abc', isStopped: true, stopKind: 'expired' });
+  assert.strictEqual(named.title, "Shivam's Live Share on TrackMe · Sharing Ended");
+  assert.ok(!/complete/i.test(named.title + named.description));
+  const unnamed = resolveLiveShareMetadata({ sessionId: 'abc', isStopped: true, stopKind: 'expired' });
+  assert.strictEqual(unnamed.title, 'TrackMe Live Share · Sharing Ended');
+  assert.strictEqual(resolveLiveShareMetadata({ riderName: 'Shivam', sessionId: 'abc', isStopped: true }).title,
+    "Shivam's Ride on TrackMe · Trip Completed");
+
+  const share = buildSharePayload({
+    riderName: 'Shivam', url: 'https://trackme.shvms.in/live/abc', isStopped: true,
+    stopKind: 'expired', distanceStr: '14.2 km', durationStr: '1h',
+  });
+  assert.strictEqual(share.title, "Shivam's Live Share Ended · TrackMe");
+  assert.strictEqual(share.text, "Shivam's live sharing has ended on TrackMe (14.2 km · 1h)");
+  const anonymous = buildSharePayload({ url: 'https://trackme.shvms.in/live/abc', isStopped: true, stopKind: 'expired' });
+  assert.strictEqual(anonymous.title, 'Live Share Ended · TrackMe');
+  assert.strictEqual(anonymous.text, 'This live share has ended on TrackMe');
+  for (const text of [share.title, share.text, anonymous.title, anonymous.text]) {
+    assert.ok(!/trip (has )?ended|concluded|completed/i.test(text), text);
+  }
 });
 
 async function main() {

@@ -49,7 +49,8 @@ async function run() {
     const query = { sessionId };
     const key = 'session:' + sessionId;
     const keys = allGroupKeys(groupId, liveRide.tokenHash, liveRide.joinCode);
-    assert.equal(await redis.pExpireTime(key), await redis.pExpireTime(keys[0]));
+    // The group expires at the limit; the public record an hour later (lib/track/time-limit.ts).
+    assert.equal(await redis.pExpireTime(key), await redis.pExpireTime(keys[0]) + 3_600_000);
     assert.ok(await redis.ttl(keys[6]) <= 1800);
     let bytes = 0;
     for (const k of [key, ...keys]) {

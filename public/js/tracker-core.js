@@ -128,7 +128,14 @@
     let title;
     let description;
     const isStopped = Boolean(options && options.isStopped);
-    if (cleanName) {
+    // A time limit ends the sharing, not the ride (shvm's ride, 29 Dec): never claim a completed trip.
+    const sharingEnded = isStopped && normalizeStopKind(options && options.stopKind) === 'expired';
+    if (sharingEnded) {
+      title = cleanName ? `${cleanName}'s Live Share on TrackMe · Sharing Ended` : 'TrackMe Live Share · Sharing Ended';
+      description = cleanName
+        ? `View the route ${cleanName} shared before live sharing ended, on TrackMe. Private, free & open-source.`
+        : 'View the route shared before live sharing ended, on TrackMe. Private, free & open-source.';
+    } else if (cleanName) {
       if (isStopped) {
         title = `${cleanName}'s Ride on TrackMe · Trip Completed`;
         description = `View ${cleanName}'s completed route, distance, and duration on TrackMe. Private, free & open-source.`;
@@ -148,8 +155,13 @@
     return { title, description, ogImage, canonicalUrl };
   }
 
-  function buildViewerGetAppCopy(riderName, isStopped) {
+  function buildViewerGetAppCopy(riderName, isStopped, stopKind) {
     const cleanName = sanitizeRiderName(riderName);
+    if (isStopped && normalizeStopKind(stopKind) === 'expired') {
+      return cleanName
+        ? `${cleanName}'s live sharing has ended · Track your own drives, rides & walks free with TrackMe`
+        : 'This live share has ended. Track your own rides and share live location free with TrackMe.';
+    }
     if (cleanName) {
       if (isStopped) {
         return `${cleanName}'s trip has ended · Track your own drives, rides & walks free with TrackMe`;
@@ -244,7 +256,9 @@
       statsParts.push(opts.durationStr.trim());
     }
     const statsSuffix = statsParts.length > 0 ? ` (${statsParts.join(' · ')})` : '';
-    const title = cleanName ? `${cleanName}'s Concluded Trip · TrackMe` : 'Concluded Trip · TrackMe';
+    const title = stopKind === 'expired'
+      ? (cleanName ? `${cleanName}'s Live Share Ended · TrackMe` : 'Live Share Ended · TrackMe')
+      : (cleanName ? `${cleanName}'s Concluded Trip · TrackMe` : 'Concluded Trip · TrackMe');
 
     let actionPhrase;
     if (stopKind === 'auto_dwell_ended') {
@@ -253,8 +267,8 @@
         : 'Shared trip auto-ended after stillness on TrackMe';
     } else if (stopKind === 'expired') {
       actionPhrase = cleanName
-        ? `${cleanName}'s live sharing window ended on TrackMe`
-        : 'Live sharing window ended on TrackMe';
+        ? `${cleanName}'s live sharing has ended on TrackMe`
+        : 'This live share has ended on TrackMe';
     } else {
       actionPhrase = cleanName
         ? `${cleanName} ended a shared trip on TrackMe`

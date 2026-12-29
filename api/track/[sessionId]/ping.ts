@@ -19,11 +19,13 @@ export const MAX_VIEWER_ID_LENGTH = 128;
 
 // The stopped host summary remains readable. Never let a late ping recreate its presence set.
 // A single script also prevents simultaneous new viewers from racing the final slot.
+// A share past its time limit has ended too. Both sides are Date#toISOString(), which sorts by time.
 const ACTIVE_PING = `
 local session = redis.call('GET', KEYS[1])
 if not session then return -1 end
 local data = cjson.decode(session)
-if data.liveRide and data.status ~= 'active' then return -1 end
+local ended = data.status ~= 'active' or (type(data.expiresAt) == 'string' and data.expiresAt <= ARGV[5])
+if data.liveRide and ended then return -1 end
 local ttl = redis.call('PTTL', KEYS[1])
 if ttl == -2 or ttl == 0 then return -1 end
 redis.call('ZREMRANGEBYSCORE', KEYS[2], 0, ARGV[1])
@@ -67,7 +69,8 @@ export default async function handler(
     if (typeof redis.eval === 'function') {
       const count = await redis.eval(ACTIVE_PING, {
         keys: [`session:${cleanSessionId}`, viewersKey],
-        arguments: [String(cutoff), cleanViewerId, String(MAX_CONCURRENT_VIEWERS), String(now)],
+        arguments: [String(cutoff), cleanViewerId, String(MAX_CONCURRENT_VIEWERS), String(now),
+          new Date(now).toISOString()],
       });
       if (count === -1) return response.status(404).json({ error: 'Session not found or expired' });
       if (count === -2) return busy(response);

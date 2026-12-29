@@ -1164,6 +1164,8 @@
 
         let currentRiderName = null;
         let isTripEnded = false;
+        // Why the share ended; a time limit ends the sharing, not the ride.
+        let currentStopKind = null;
         let currentLiveRideMeta = null;
         let liveRideOpenedEmitted = false;
 
@@ -1172,7 +1174,7 @@
             const copyEl = document.getElementById('getAppCopy');
             if (!copyEl) return;
             const resolvedName = sanitizeRiderNameClient(riderName) || currentRiderName || sanitizeRiderNameClient(queryParams.get('name'));
-            copyEl.textContent = TrackCore.buildViewerGetAppCopy(resolvedName, Boolean(ended));
+            copyEl.textContent = TrackCore.buildViewerGetAppCopy(resolvedName, Boolean(ended), currentStopKind);
         }
 
         function updateSocialMetadata(riderName, isStopped) {
@@ -1180,7 +1182,12 @@
             if (cleanName) currentRiderName = cleanName;
             let titleText;
             let descText;
-            if (cleanName) {
+            if (isStopped && currentStopKind === 'expired') {
+                titleText = cleanName ? `${cleanName}'s Live Share on TrackMe · Sharing Ended` : 'TrackMe Live Share · Sharing Ended';
+                descText = cleanName
+                    ? `View the route ${cleanName} shared before live sharing ended. Free and private on TrackMe.`
+                    : 'View the route shared before live sharing ended. Free and private on TrackMe.';
+            } else if (cleanName) {
                 if (isStopped) {
                     titleText = `${cleanName}'s Ride on TrackMe · Trip Completed`;
                     descText = `View ${cleanName}'s completed route, distance, and duration on TrackMe. Free and private on TrackMe.`;
@@ -2167,15 +2174,18 @@
                         }
                     } else {
                         if (response.status === 404) {
-                            finishFirstViewerWait(null);
+                            // A paired share past its time limit (or stopped) refuses pings while its record
+                            // still says why it ended. Stop pinging and let one location fetch decide what the
+                            // viewer shows; a missing record then reads "Session Expired" as before.
+                            // After a capacity wait the 404 is the answer to the admission check, so the
+                            // wait is cleared first or fetchLocation would refuse the read and the viewer
+                            // would stay "busy" for good. A session that is somehow still live was never
+                            // admitted: it goes back to waiting for a ping (no location polling).
                             terminalPingState = true;
-                            isTripEnded = true;
-                            document.getElementById('statusText').innerText = 'Session Expired';
-                            document.getElementById('statusText').className = 'status offline';
-                            const timeStr = window.lastKnownDuration ? `Location was shared for ${window.lastKnownDuration} minutes and time elapsed.` : 'Location sharing time elapsed or session ended.';
-                            document.getElementById('detailsText').innerText = timeStr;
-                            stopPollingTimers();
-                            revealGetApp(true);
+                            busyUntil = 0;
+                            await fetchLocation();
+                            if (isTripEnded) finishFirstViewerWait(null);
+                            else if (checkingAdmission && !busyUntil) pauseForCapacity(response);
                             return;
                         }
                         if (response.status === 429 || response.status === 503) {
@@ -2336,7 +2346,7 @@
 
                         if (!window.hasAnnouncedTripEnded) {
                             window.hasAnnouncedTripEnded = true;
-                            announceA11y(`Trip ended. ${stopText}. Total distance ${distanceStr}. Duration ${durationStr || 'elapsed'}.${avgSpeedStr ? ` Average speed ${avgSpeedStr}.` : ''}`);
+                            announceA11y(`${concludedState.stopKind === 'expired' ? 'Live sharing ended' : 'Trip ended'}. ${stopText.replace(/\.$/, '')}. Total distance ${distanceStr}. Duration ${durationStr || 'elapsed'}.${avgSpeedStr ? ` Average speed ${avgSpeedStr}.` : ''}`);
                         }
                         return;
                     }
@@ -2488,6 +2498,7 @@
                     const isRiderPaused = pauseState.isPaused;
                     if (isStopped) {
                         isTripEnded = true;
+                        currentStopKind = TrackCore.normalizeStopKind(data.stopKind, data.stopReason || data.endReason);
                     }
                     updateLiveRideSummaryUi(data.liveRide, isStopped);
 

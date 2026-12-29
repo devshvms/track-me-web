@@ -6,6 +6,7 @@ import { captureTelemetryEvent } from '../../lib/posthog';
 import { absoluteUrl } from '../../lib/http';
 import { requireUser, sendAuthError } from '../../lib/auth';
 import { db, messaging } from '../../lib/firebase';
+import { isPastTimeLimit, TIME_LIMIT_VIEW_BUFFER_SECONDS } from '../../lib/track/time-limit';
 import {
   dispatchTrustedWatcherNotifications,
   normalizeWatcherUids,
@@ -58,7 +59,7 @@ export default async function handler(
         session = null;
       }
 
-      if (!session || (session.status && session.status !== 'active')) {
+      if (!session || (session.status && session.status !== 'active') || isPastTimeLimit(session)) {
         await redis.del(`watcher_inbox:${decoded.uid}`);
         return response.status(200).json({ activeInvite: null });
       }
@@ -245,6 +246,8 @@ export default async function handler(
     const now = Date.now();
     const sessionId = crypto.randomUUID();
     const expiresAt = new Date(now + duration * 60 * 1000);
+    // Kept past the limit so viewers learn the share ended (lib/track/time-limit.ts).
+    const recordTtlSeconds = duration * 60 + TIME_LIMIT_VIEW_BUFFER_SECONDS;
     
     const sessionData = {
       sessionId,
@@ -286,7 +289,7 @@ export default async function handler(
         if (typeof redis.multi === 'function') {
           const multi = redis.multi();
           multi.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-            EX: duration * 60,
+            EX: recordTtlSeconds,
           });
           multi.incr('stats:total_shares');
           multi.zAdd('stats:shares_24h', { score: now, value: sessionId });
@@ -295,7 +298,7 @@ export default async function handler(
           await multi.exec();
         } else {
           await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-            EX: duration * 60,
+            EX: recordTtlSeconds,
           });
           await redis.incr('stats:total_shares');
           await redis.zAdd('stats:shares_24h', { score: now, value: sessionId });
@@ -306,7 +309,7 @@ export default async function handler(
         console.error('Session write / stats update error:', e);
         try {
           await redis.set(`session:${sessionId}`, JSON.stringify(sessionData), {
-            EX: duration * 60,
+            EX: recordTtlSeconds,
           });
         } catch (fallbackErr) {
           throw fallbackErr;
