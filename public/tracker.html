@@ -2177,9 +2177,15 @@
                             // A paired share past its time limit (or stopped) refuses pings while its record
                             // still says why it ended. Stop pinging and let one location fetch decide what the
                             // viewer shows; a missing record then reads "Session Expired" as before.
+                            // After a capacity wait the 404 is the answer to the admission check, so the
+                            // wait is cleared first or fetchLocation would refuse the read and the viewer
+                            // would stay "busy" for good. A session that is somehow still live was never
+                            // admitted: it goes back to waiting for a ping (no location polling).
                             terminalPingState = true;
+                            busyUntil = 0;
                             await fetchLocation();
                             if (isTripEnded) finishFirstViewerWait(null);
+                            else if (checkingAdmission && !busyUntil) pauseForCapacity(response);
                             return;
                         }
                         if (response.status === 429 || response.status === 503) {

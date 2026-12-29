@@ -43,6 +43,8 @@ function runTrackerInSandbox(options: {
   locationPayload?: Record<string, any> | null;
   hidden?: boolean;
   busy?: { endpoint: string; status: number; retryAfter: string };
+  // Later one-shot failures, answered in order after `busy` (each only by its own endpoint).
+  queue?: { endpoint: string; status: number; retryAfter: string }[];
   geolocation?: any;
 }) {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
@@ -265,6 +267,10 @@ function runTrackerInSandbox(options: {
       if (options.busy && url.endsWith(options.busy.endpoint)) {
         const { status, retryAfter } = options.busy;
         options.busy = undefined;
+        return Promise.resolve({ ok: false, status, headers: { get: () => retryAfter } });
+      }
+      if (options.queue?.length && url.endsWith(options.queue[0].endpoint)) {
+        const { status, retryAfter } = options.queue.shift()!;
         return Promise.resolve({ ok: false, status, headers: { get: () => retryAfter } });
       }
       if (String(url).includes('/location') && options.locationPayload) {
@@ -702,6 +708,47 @@ test('Live share time limit (29 Dec): a ping 404 lets one location fetch decide,
   assert.strictEqual(view.sandbox.document.title, "Alex's Live Share on TrackMe · Sharing Ended");
   const polling = Array.from(view.timers.values()).filter(t => ['fetchLocation', 'pingPresence'].includes(t.callback.name));
   assert.deepStrictEqual(polling, [], 'polling stops once ended');
+});
+
+test('Busy viewer (Codex, 29 Dec): a ping 404 after the capacity wait still reads the location once', async () => {
+  const started = new Date(Date.now() - 70 * 60_000).toISOString();
+  const fix = { lat: 12.9816, lng: 77.6046, speed: 22, batteryLevel: 88, timestamp: new Date(Date.now() - 10 * 60_000).toISOString() };
+  const live = { username: 'Alex', status: 'active', startedAt: started, path: [[12.9716, 77.5946], [12.9816, 77.6046]], lastLocation: fix };
+  for (const ending of ['expired', 'missing', 'still live'] as const) {
+    const opts: any = { pathname: '/live/sess_busy_29', search: '', busy: { endpoint: '/ping', status: 429, retryAfter: '60' }, locationPayload: live };
+    const view = runTrackerInSandbox(opts);
+    await new Promise(r => setImmediate(r));
+    assert.match(view.elements.get('detailsText').innerText, /busy.*try again later/i, `${ending}: starts busy`);
+    const polling = () => Array.from(view.timers.values()).filter(t => ['fetchLocation', 'pingPresence'].includes(t.callback.name));
+
+    // While the viewer waits, the record ends (or vanishes): the retry ping answers 404.
+    opts.busy = { endpoint: '/ping', status: 404, retryAfter: '' };
+    if (ending === 'expired') {
+      opts.locationPayload = { ...live, status: 'stopped', stopKind: 'expired', endedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        stopReason: 'Sharing time limit reached. The ride may still be going.' };
+    } else if (ending === 'missing') {
+      opts.queue = [{ endpoint: '/location', status: 404, retryAfter: '' }];
+    }
+    view.advance(60000);
+    const start = view.fetchedUrls.length;
+    await polling()[0].callback();
+    await new Promise(r => setImmediate(r));
+    assert.deepStrictEqual(view.fetchedUrls.slice(start).filter(url => /\/(ping|location)$/.test(url)),
+      ['/api/track/sess_busy_29/ping', '/api/track/sess_busy_29/location'], `${ending}: ping, then one location read`);
+
+    const status = view.elements.get('statusText').innerText;
+    if (ending === 'expired') {
+      assert.strictEqual(status, 'Sharing Time Ended');
+      assert.deepStrictEqual(polling(), [], 'expired: polling stops');
+    } else if (ending === 'missing') {
+      assert.strictEqual(status, 'Session Expired');
+      assert.deepStrictEqual(polling(), [], 'missing: polling stops');
+    } else {
+      // Never admitted: a live session goes back to waiting for a ping to readmit it, with no location polling.
+      assert.strictEqual(status, 'Live tracking busy');
+      assert.deepStrictEqual(polling().map(t => [t.callback.name, t.delay]), [['pingPresence', 60000]]);
+    }
+  }
 });
 
 test('TASK-471 tracker.html shows host-only Live ride UI, activity & counts, Open in TrackMe to join, and keeps valid fragment only for native links', async () => {
