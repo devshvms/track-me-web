@@ -669,6 +669,41 @@ test('Busy viewer waits for successful readmission and ignores racing location r
   }
 });
 
+test('Live share time limit (29 Dec): a ping 404 lets one location fetch decide, and a time limit says sharing ended', async () => {
+  const started = new Date(Date.now() - 70 * 60_000).toISOString();
+  const fix = { lat: 12.9816, lng: 77.6046, speed: 22, batteryLevel: 88, timestamp: new Date(Date.now() - 10 * 60_000).toISOString() };
+  const opts: any = {
+    pathname: '/live/sess_limit_29', search: '',
+    locationPayload: { username: 'Alex', status: 'active', startedAt: started, path: [[12.9716, 77.5946], [12.9816, 77.6046]], lastLocation: fix },
+  };
+  const view = runTrackerInSandbox(opts);
+  await new Promise(r => setImmediate(r));
+  assert.notStrictEqual(view.elements.get('statusText').innerText, 'Session Expired');
+
+  // The paired record is past its limit: pings now answer 404 while location reads stopped/expired.
+  opts.busy = { endpoint: '/ping', status: 404, retryAfter: '' };
+  opts.locationPayload = { ...opts.locationPayload, status: 'stopped', stopKind: 'expired',
+    endedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+    stopReason: 'Sharing time limit reached. The ride may still be going.' };
+  const ping = Array.from(view.timers.values()).find(t => t.callback.name === 'pingPresence');
+  assert.ok(ping, 'a presence ping is scheduled');
+  const before = view.fetchedUrls.length;
+  await ping!.callback();
+  await new Promise(r => setImmediate(r));
+
+  const after = view.fetchedUrls.slice(before).filter(url => /\/(ping|location)$/.test(url));
+  assert.deepStrictEqual(after, ['/api/track/sess_limit_29/ping', '/api/track/sess_limit_29/location']);
+  assert.notStrictEqual(view.elements.get('statusText').innerText, 'Session Expired', 'the real reason wins');
+  assert.strictEqual(view.elements.get('statusText').innerText, 'Sharing Time Ended');
+  const allText = (el: any): string => [el?.textContent || '', el?.innerText || '', ...(el?.children || []).map(allText)].join(' ');
+  assert.match(allText(view.elements.get('detailsText')), /Sharing time limit reached\. The ride may still be going/);
+  assert.strictEqual(view.elements.get('getAppCopy').textContent,
+    "Alex's live sharing has ended · Track your own drives, rides & walks free with TrackMe");
+  assert.strictEqual(view.sandbox.document.title, "Alex's Live Share on TrackMe · Sharing Ended");
+  const polling = Array.from(view.timers.values()).filter(t => ['fetchLocation', 'pingPresence'].includes(t.callback.name));
+  assert.deepStrictEqual(polling, [], 'polling stops once ended');
+});
+
 test('TASK-471 tracker.html shows host-only Live ride UI, activity & counts, Open in TrackMe to join, and keeps valid fragment only for native links', async () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/tracker.html'), 'utf8');
   assert.ok(html.includes('<meta name="referrer" content="no-referrer">'), 'tracker.html must include no-referrer meta');
