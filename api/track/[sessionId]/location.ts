@@ -10,6 +10,7 @@ import {
   parseCoordinate,
   STALE_VIEWER_WINDOW_MS,
 } from '../../../lib/track/trail';
+import { effectiveSession, isPastTimeLimit, TIME_LIMIT_VIEW_BUFFER_SECONDS } from '../../../lib/track/time-limit';
 
 
 /**
@@ -131,18 +132,23 @@ export default async function handler(
     const sessionData = JSON.parse(sessionDataStr);
 
     if (request.method === 'GET') {
-      response.setHeader('Cache-Control', getSessionCacheControl(sessionData));
+      const viewed = effectiveSession(sessionData);
+      response.setHeader('Cache-Control', getSessionCacheControl(viewed));
 
       const viewerPayload: Record<string, unknown> = {};
       for (const field of VIEWER_VISIBLE_FIELDS) {
-        if (field in sessionData) viewerPayload[field] = sessionData[field];
+        if (field in viewed) viewerPayload[field] = viewed[field];
       }
-      const liveRide = await viewerLiveRide(redis, sessionId, sessionData);
+      const liveRide = await viewerLiveRide(redis, sessionId, viewed);
       if (liveRide) viewerPayload.liveRide = liveRide;
       return response.status(200).json(viewerPayload);
     } 
     
     if (request.method === 'POST') {
+      // Before the record outlived the limit this was a missing key. Keep the answer identical.
+      if (isPastTimeLimit(sessionData)) {
+        return response.status(404).json({ error: 'Session not found or expired' });
+      }
       const decoded = await requireUser(request);
       if (sessionData.ownerUid && sessionData.ownerUid !== decoded.uid) {
         throw new AuthError(403, 'Forbidden. You do not own this live share session.');
@@ -278,7 +284,9 @@ export default async function handler(
       // Every session created via start.ts stores `expiresAt` as an ISO8601 string.
       // Deriving remaining seconds directly from the stored timestamp eliminates a separate network roundtrip
       // to redis.ttl on every single location POST (saving 20-50ms latency inside Vercel serverless).
+      // The record lives an hour past the limit; a write must not cut that hour off.
       let remainingTtlSeconds = deriveSessionTtlSeconds(sessionData);
+      if (remainingTtlSeconds > 0) remainingTtlSeconds += TIME_LIMIT_VIEW_BUFFER_SECONDS;
 
       // Defensive fallback: If expiresAt was absent or clock skew caused <= 0, query redis.ttl
       if (remainingTtlSeconds <= 0) {

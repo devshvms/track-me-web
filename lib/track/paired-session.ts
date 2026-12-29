@@ -6,6 +6,7 @@ import {
 } from '../group/model';
 import { getStrictRedisClient } from '../redis';
 import { isActivity } from './live-ride';
+import { isPastTimeLimit, TIME_LIMIT_VIEW_BUFFER_SECONDS } from './time-limit';
 
 export function parsePair(value: unknown, duration: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -27,6 +28,7 @@ type Pair = NonNullable<ReturnType<typeof parsePair>>;
 type Session = { sessionId: string; ownerUid: string; startedAt: number; expiresAt: string };
 
 // Publish the two records and both invite indexes together. Never replace a live claim.
+// The group and its indexes expire at the limit; the public session record an hour later (ARGV[9]).
 const CREATE = `
 local bound = redis.call('GET',KEYS[4])
 if bound then return 'TOKEN_IN_USE' end
@@ -38,7 +40,7 @@ redis.call('PEXPIREAT',KEYS[2],ARGV[4])
 redis.call('SET',KEYS[3],'1','PXAT',ARGV[4])
 redis.call('SET',KEYS[4],ARGV[5],'PXAT',ARGV[4])
 redis.call('SET',KEYS[5],ARGV[6],'PXAT',ARGV[7])
-redis.call('SET',KEYS[6],ARGV[8],'PXAT',ARGV[4])
+redis.call('SET',KEYS[6],ARGV[8],'PXAT',ARGV[9])
 return 'CREATED'
 `;
 
@@ -61,7 +63,8 @@ export async function createPair(session: Session, pair: Pair) {
       JSON.stringify({ role: 'PARTICIPANT', joinedAt: startedAt, roster: pair.roster }),
       String(expiresAt), groupId, JSON.stringify({ groupId, wrappedToken: pair.wrappedToken }),
       String(Math.min(expiresAt, startedAt + JOIN_CODE_TTL_SECONDS * 1000)),
-      JSON.stringify({ ...session, liveRide })],
+      JSON.stringify({ ...session, liveRide }),
+      String(expiresAt + TIME_LIMIT_VIEW_BUFFER_SECONDS * 1000)],
   });
   if (result === 'CREATED') return { ok: true as const, groupId, joinCode: pair.joinCode };
   // A timed-out owner can retry the same encrypted invite without another session or push.
@@ -75,7 +78,7 @@ export async function createPair(session: Session, pair: Pair) {
         const previous = await redis.get(`session:${stored.liveSessionId}`);
         if (previous) {
           const active = JSON.parse(previous);
-          if (active.status === 'active' && active.ownerUid === ownerUid &&
+          if (active.status === 'active' && !isPastTimeLimit(active) && active.ownerUid === ownerUid &&
               active.liveRide?.groupId === existingId && active.liveRide.activity === pair.activity) {
             return { ok: true as const, groupId: existingId, joinCode: pair.joinCode,
               resumed: { sessionId: stored.liveSessionId, expiresAt: active.expiresAt } };

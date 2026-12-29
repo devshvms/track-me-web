@@ -9,6 +9,7 @@ import { parseTimestampMs } from '../../../lib/track/duration';
 import { absoluteUrl } from '../../../lib/http';
 import { db, messaging } from '../../../lib/firebase';
 import { dispatchTrustedWatcherTripEndedNotifications } from '../../../lib/track/watchers';
+import { isPastTimeLimit } from '../../../lib/track/time-limit';
 
 export const MAX_STOP_REASON_LENGTH = 256;
 export const DEFAULT_STOP_REASON = 'The rider has ended this live trip.';
@@ -71,6 +72,11 @@ export default async function handler(
     const { stopReason, stopKind, notifyWatchersOnEnd, distanceKm } = request.body || {};
 
     const sessionData = JSON.parse(sessionDataStr);
+    // The limit already ended it: a late stop must not rewrite, extend or reopen the record.
+    // Before the record outlived the limit this was a missing key, so the answer is unchanged.
+    if (isPastTimeLimit(sessionData)) {
+      return response.status(404).json({ error: 'Session not found or already expired' });
+    }
     if ((sessionData.liveRide || sessionData.ownerUid) && sessionData.ownerUid !== decoded.uid) {
       throw new AuthError(403, 'Forbidden. You do not own this live share session.');
     }
